@@ -1,0 +1,209 @@
+// smart_levers - command-line test of the core (no X-Plane): profiles and lever arithmetic
+//
+//   sl_profile_test            runs every check, prints the failures, exits 1 when one fails
+//   sl_profile_test --quiet    prints only the result line
+//
+// Writes into ./sl_profile_test_out/ (removed again at the end).
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "fmt/format.h"
+
+#include "shared/levers/LeverMath.h"
+#include "shared/log/Log.h"
+#include "shared/profile/ProfileStore.h"
+#include "shared/settings/Settings.h"
+#include "shared/util/Utils.h"
+
+namespace {
+
+int  gFailed = 0;
+int  gPassed = 0;
+bool gQuiet  = false;
+
+// Counts one check; prints it when it fails.
+void Check_cai(bool ok, const std::string& what)
+{
+    if (ok) {
+        ++gPassed;
+        return;
+    }
+    ++gFailed;
+    std::printf("FAIL: %s\n", what.c_str());
+}
+
+// True when two floats are close.
+bool Near_cai(float a, float b)
+{
+    return std::fabs(a - b) < 1e-4f;
+}
+
+// The Concorde example: two levers, four engines in two groups.
+sl::profile::Profile Concorde_cai()
+{
+    using namespace sl::profile;
+    Profile p;
+    p.name = "Concorde 2 levers";
+    Lever& a = p.AddLever_cai("Lever A", 24);
+    a.mappings.push_back(Mapping{true, Kind::Throttle, {1, 2}, false, {}});
+    a.mappings.push_back(Mapping{false, Kind::Reverse, {1, 2, 3, 4}, false, {}});
+    Lever& b = p.AddLever_cai("Lever B", 25);
+    Mapping custom{true, Kind::Throttle, {3, 4}, false, {}};
+    custom.target = Target{true, "Concorde/engines/throttle_lever", {2, 3}, 0.0f, 1.0f, true};
+    b.mappings.push_back(custom);
+    p.events.push_back(Event{true, "L1", 0.02f, 0.01f, Direction::Backward, "sim/engines/thrust_reverse_hold", FireMode::Hold, 0.5f});
+    p.NoteUsedIn_cai("CONCORDE FXP", "Aircraft/Concorde FXP/CONCORDE_FXP.acf", "2026-11-29");
+    return p;
+}
+
+// Lever arithmetic: reversed, dead zone, invert, engine groups.
+void TestMath_cai()
+{
+    using namespace sl::levers;
+    Check_cai(Near_cai(Position_cai(0.5f, false, 0.0f), 0.5f), "position: middle");
+    Check_cai(Near_cai(Position_cai(0.2f, true, 0.0f), 0.8f), "position: reversed");
+    Check_cai(Near_cai(Position_cai(0.01f, false, 0.02f), 0.0f), "position: inside the idle dead zone");
+    Check_cai(Near_cai(Position_cai(0.99f, false, 0.02f), 1.0f), "position: inside the full dead zone");
+    Check_cai(Near_cai(Position_cai(0.5f, false, 0.02f), 0.5f), "position: the middle stays the middle");
+    Check_cai(Near_cai(Position_cai(-0.3f, false, 0.0f), 0.0f) && Near_cai(Position_cai(1.4f, false, 0.0f), 1.0f), "position: clamped");
+    Check_cai(Near_cai(Output_cai(0.3f, true), 0.7f), "output: inverted");
+
+    const sl::profile::Profile p = Concorde_cai();
+    std::vector<float> axes(30, 0.0f);
+    axes[24] = 0.75f;
+    axes[25] = 0.25f;
+    const EngineOutputs t = Compute_cai(p, sl::profile::Kind::Throttle, axes, 4);
+    const float a = Position_cai(0.75f, false, 0.02f), b = Position_cai(0.25f, false, 0.02f);
+    Check_cai(t.any && t.mapped[0] && t.mapped[1] && t.mapped[2] && t.mapped[3], "throttle: all 4 engines mapped");
+    Check_cai(Near_cai(t.value[0], a) && Near_cai(t.value[1], a), "throttle: lever A drives engines 1 and 2");
+    Check_cai(Near_cai(t.value[2], b) && Near_cai(t.value[3], b), "throttle: lever B drives engines 3 and 4");
+    Check_cai(!t.mapped[4], "throttle: engine 5 not mapped");
+    const EngineOutputs r = Compute_cai(p, sl::profile::Kind::Reverse, axes, 4);
+    Check_cai(!r.any, "reverse: the switched-off mapping drives nothing");
+    const EngineOutputs two = Compute_cai(p, sl::profile::Kind::Throttle, axes, 2);
+    Check_cai(two.mapped[0] && !two.mapped[2], "throttle: engines past the aircraft's count are left out");
+    std::vector<float> few(10, 0.0f);
+    Check_cai(!Compute_cai(p, sl::profile::Kind::Throttle, few, 4).any, "throttle: an axis that is not there drives nothing");
+
+    AxisLearner learner;
+    std::vector<float> v(30, 0.5f);
+    learner.Start_cai(v);
+    Check_cai(learner.Best_cai(0.15f) == -1, "learner: nothing moved yet");
+    v[7] = 0.55f;
+    v[24] = 0.9f;
+    learner.Feed_cai(v);
+    v[24] = 0.6f;
+    learner.Feed_cai(v);
+    Check_cai(learner.Best_cai(0.15f) == 24, "learner: the axis that moved most is picked");
+    Check_cai(Near_cai(learner.Moved_cai(24), 0.4f), "learner: the largest move is kept");
+}
+
+// Profiles: ids, JSON round trip, files.
+void TestProfiles_cai(const std::filesystem::path& folder)
+{
+    using namespace sl::profile;
+    Profile p = Concorde_cai();
+    Check_cai(p.levers[0].id == "L1" && p.levers[1].id == "L2" && p.nextLeverId == 3, "ids: L1, L2, next 3");
+    p.RemoveLever_cai("L1");
+    Check_cai(p.levers.size() == 1 && !p.events[0].enabled, "remove a lever: its event is switched off");
+    Lever& c = p.AddLever_cai("Lever C", 26);
+    Check_cai(c.id == "L3", "ids: never reused after a delete");
+
+    const Profile original = Concorde_cai();
+    const std::string text = ProfileStore::ToJson_cai(original);
+    Check_cai(text.find("\"_warning\"") < text.find("\"format\""), "json: the warning comes first");
+    Profile back;
+    std::string error;
+    Check_cai(ProfileStore::FromJson_cai(text, back, error), "json: reads back (" + error + ")");
+    Check_cai(back.name == original.name && back.levers.size() == 2 && back.events.size() == 1, "json: name, levers, events");
+    Check_cai(back.levers[1].mappings[0].target.custom && back.levers[1].mappings[0].target.index == std::vector<int>{2, 3},
+              "json: custom target kept");
+    Check_cai(back.levers[0].mappings[0].engines == std::vector<int>{1, 2}, "json: engines kept");
+    Check_cai(back.events[0].lever == "L1" && back.events[0].mode == FireMode::Hold && back.events[0].enabled, "json: event kept");
+    Check_cai(ProfileStore::ToJson_cai(back) == text, "json: written again, the same text");
+
+    Profile bad;
+    Check_cai(!ProfileStore::FromJson_cai("{ not json", bad, error), "json: broken text refused");
+    Check_cai(!ProfileStore::FromJson_cai("{\"format\": 99, \"name\": \"x\"}", bad, error), "json: newer format refused");
+    const std::string handEdited = "// my notes\n{ \"format\": 1, \"name\": \"Hand\", /* old */ \"levers\": "
+                                   "[ { \"name\": \"X\", \"axis\": 3, \"mappings\": [ { \"kind\": \"throttle\", \"engines\": [3, 1, 1, 40] } ] } ] }";
+    Check_cai(ProfileStore::FromJson_cai(handEdited, bad, error), "json: comments accepted (" + error + ")");
+    Check_cai(bad.levers.size() == 1 && bad.levers[0].id == "L1" && bad.nextLeverId == 2, "json: a lever without an id gets one");
+    Check_cai(bad.levers[0].mappings[0].engines == std::vector<int>{1, 3}, "json: engines cleaned (sorted, once, in range)");
+
+    std::vector<std::string> problems;
+    Check_cai(ProfileStore::LoadAll_cai(folder, problems).empty() && std::filesystem::is_directory(folder),
+              "files: the folder is created");
+    Profile one = Concorde_cai();
+    Check_cai(ProfileStore::Save_cai(one, folder, error) && one.file.filename() == "concorde_2_levers.json", "files: saved by name");
+    Profile two = Concorde_cai();
+    Check_cai(ProfileStore::Save_cai(two, folder, error) && two.file.filename() == "concorde_2_levers_2.json",
+              "files: the same name gets _2");
+    Check_cai(ProfileStore::Rename_cai(two, "Twin jet", folder, error) && two.file.filename() == "twin_jet.json" &&
+                  !std::filesystem::exists(folder / "concorde_2_levers_2.json"),
+              "files: rename moves the file");
+    std::string writeError;
+    sl::Utils::WriteFileSafely_cai(folder / "broken.json", "{ nope", writeError);
+    problems.clear();
+    const std::vector<Profile> all = ProfileStore::LoadAll_cai(folder, problems);
+    Check_cai(all.size() == 2 && all[0].name == "Concorde 2 levers" && all[1].name == "Twin jet", "files: two read, sorted by name");
+    Check_cai(problems.size() == 1 && std::filesystem::exists(folder / "broken.json"), "files: a broken file is reported, not deleted");
+    Check_cai(ProfileStore::Remove_cai(two, error) && !std::filesystem::exists(two.file), "files: delete");
+}
+
+// Settings: ini round trip and the warning header.
+void TestSettings_cai()
+{
+    sl::settings::Settings s;
+    s.window.width = 700;
+    s.window.height = 400;
+    s.activeProfile = "concorde_2_levers.json";
+    s.paused = true;
+    s.logLevel = 1;
+    const std::string text = s.ToText_cai();
+    Check_cai(text.rfind("; Smart Levers settings", 0) == 0 && text.find("WARNING") != std::string::npos, "ini: warning header");
+    sl::settings::Settings back;
+    back.FromText_cai(text);
+    Check_cai(back.window.width == 700 && back.window.height == 400 && back.activeProfile == s.activeProfile && back.paused &&
+                  back.logLevel == 1,
+              "ini: read back");
+    sl::settings::Settings tiny;
+    tiny.FromText_cai("[window]\nwidth=10\nheight=99999\n");
+    Check_cai(tiny.window.width == sl::info::kWindowMinWidth && tiny.window.height == sl::info::kWindowMaxHeight,
+              "ini: window size kept inside the limits");
+}
+
+// Prints mirrored log lines (warnings) unless --quiet.
+void Print_cai(const char* line)
+{
+    if (!gQuiet)
+        std::printf("  log: %s\n", line);
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    for (int i = 1; i < argc; ++i)
+        gQuiet = gQuiet || std::strcmp(argv[i], "--quiet") == 0;
+    const std::filesystem::path out = std::filesystem::current_path() / "sl_profile_test_out";
+    std::error_code ec;
+    std::filesystem::remove_all(out, ec);
+    sl::log::SetMirrorSink_cai(Print_cai);
+    sl::log::SetMirrorLevel_cai(sl::log::Level::Warning);
+    sl::log::Init_cai("sl_profile_test", std::filesystem::current_path());
+
+    TestMath_cai();
+    TestProfiles_cai(out / "profiles");
+    TestSettings_cai();
+
+    sl::log::Shutdown_cai();
+    std::filesystem::remove_all(out, ec);
+    std::printf("sl_profile_test: %d passed, %d failed\n", gPassed, gFailed);
+    return gFailed == 0 ? 0 : 1;
+}

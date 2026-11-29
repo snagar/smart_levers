@@ -1,0 +1,110 @@
+// smart_levers - a profile: a named lever setup that any aircraft can use
+//
+// Plain data, no X-Plane. ProfileStore reads and writes it as JSON in profiles/.
+//
+//   Profile
+//     usedIn[]       metadata: the aircraft it was used in, and when (not a key)
+//     levers[]       a physical axis each, with an internal id ("L1") that never changes
+//       mappings[]   what the lever drives: throttle / reverse / prop / mixture, on which engines
+//     events[]       commands at a zone of a lever's travel (later build; kept in the file)
+//
+// Engines are numbered from 1 here and in the file, as the user sees them.
+
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace sl::profile {
+
+// What a mapping drives.
+enum class Kind { Throttle, Reverse, Prop, Mixture };
+
+// Where a mapping writes: X-Plane's standard datarefs, or one the user picked (later build).
+struct Target {
+    bool             custom = false;        // false = X-Plane's standard datarefs for the kind
+    std::string      dataref;               // custom: its name
+    std::vector<int> index;                 // custom: the array element per engine (same order as the engines)
+    float            min = 0.0f;            // custom: the value at 0 % and at 100 %
+    float            max = 1.0f;
+    bool             alsoStandard = true;   // custom: X-Plane's standard datarefs are written too
+};
+
+// One thing a lever drives.
+struct Mapping {
+    bool             enabled = true;
+    Kind             kind = Kind::Throttle;
+    std::vector<int> engines;               // 1-based, sorted, no duplicates
+    bool             invert = false;        // this output goes the other way
+    Target           target;
+};
+
+// A physical lever: one joystick axis.
+struct Lever {
+    std::string          id;                // "L1": never changes, never reused in this profile
+    std::string          name;              // what the user calls it
+    int                  axis = -1;         // index in sim/joystick/joystick_axis_values
+    std::string          device;            // not known to X-Plane's datarefs yet: empty
+    bool                 reversed = false;  // the hardware reads backwards: for everything it drives
+    float                deadZone = 0.02f;  // at each end of the travel (0..0.2)
+    std::vector<Mapping> mappings;
+};
+
+// A command at a zone of a lever's travel (the Events step; later build).
+enum class Direction { Forward, Backward, Either };
+enum class FireMode { Once, Repeat, Hold };
+struct Event {
+    bool        enabled = true;
+    std::string lever;                      // the lever's id
+    float       centre = 0.5f;              // 0..1
+    float       width = 0.01f;              // +- around the centre
+    Direction   direction = Direction::Either;
+    std::string command;
+    FireMode    mode = FireMode::Once;
+    float       repeatS = 0.5f;             // FireMode::Repeat
+};
+
+// Metadata: an aircraft the profile was used in.
+struct UsedIn {
+    std::string aircraft;                   // its display name
+    std::string acf;                        // path under the X-Plane folder, '/' separators
+    std::string last;                       // date, "2026-11-29"
+};
+
+struct Profile {
+    int                   format = 1;
+    std::string           name;
+    int                   nextLeverId = 1;  // the number of the next "L<n>"
+    std::vector<UsedIn>   usedIn;
+    std::vector<Lever>    levers;
+    std::vector<Event>    events;
+    std::filesystem::path file;             // where it was read from / is saved to (not in the JSON)
+
+    // A new lever with the next id, appended; returns it.
+    Lever& AddLever_cai(const std::string& name, int axis);
+    // The lever with `id`, or nullptr.
+    Lever* FindLever_cai(const std::string& id);
+    const Lever* FindLever_cai(const std::string& id) const;
+    // Removes the lever with `id`; its events stay, switched off ("lever missing").
+    void RemoveLever_cai(const std::string& id);
+    // Notes that the profile was used in `aircraft` today (newest first).
+    void NoteUsedIn_cai(const std::string& aircraft, const std::string& acf, const std::string& date);
+    // True when the profile was used in `acf` before.
+    bool WasUsedIn_cai(const std::string& acf) const;
+    // Turns every mapping of every lever on or off.
+    void SetAllMappings_cai(bool on);
+    // The number of mappings that are on and drive at least one engine.
+    int ActiveMappings_cai() const;
+};
+
+// "throttle", "reverse", "prop", "mixture".
+const char* KindName_cai(Kind kind);
+// The kind for a name; false when unknown.
+bool KindFromName_cai(const std::string& name, Kind& kind);
+// "forward" / "backward" / "either".
+const char* DirectionName_cai(Direction direction);
+// "once" / "repeat" / "hold".
+const char* FireModeName_cai(FireMode mode);
+
+} // namespace sl::profile

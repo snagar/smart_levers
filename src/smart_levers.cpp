@@ -1,0 +1,310 @@
+// smart_levers - X-Plane plugin entry points
+//
+// Registers the commands smart_levers/toggle_main_window, smart_levers/pause_toggle and
+// smart_levers/vr/bring_window_to_me, with Plugins > Smart Levers menu items. A flight loop reads
+// the axes and writes the throttles every frame, so the levers work while the window is closed.
+// The XPlugin* names are required by X-Plane, so they keep their names.
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "XPLMDefs.h"
+#include "XPLMDisplay.h"
+#include "XPLMMenus.h"
+#include "XPLMPlugin.h"
+#include "XPLMProcessing.h"
+#include "XPLMUtilities.h"
+
+#include "fmt/format.h"
+#include "imgui.h"
+#include "ImgWindow.h"
+
+#include "Globals.h"
+#include "PluginWindow.h"
+#include "SharedInfo.h"
+#include "shared/engine/Axes.h"
+#include "shared/engine/ThrottleWriter.h"
+#include "shared/log/Log.h"
+#include "shared/profile/ProfileSet.h"
+#include "shared/settings/Settings.h"
+#include "shared/ui/Fonts.h"
+#include "shared/util/Utils.h"
+#include "shared/xp/XPlane.h"
+
+namespace {
+
+using sl::PluginWindow;
+
+sl::settings::Settings                   gSettings;      // smart_levers.ini
+std::unique_ptr<sl::profile::ProfileSet> gProfiles;      // the profiles (made in XPluginStart, once the folder is known)
+sl::engine::Axes                         gAxes;          // the joystick axes, read every frame
+std::unique_ptr<sl::engine::ThrottleWriter> gThrottles;  // writes the throttles while enabled
+std::unique_ptr<PluginWindow>            gWindow;
+XPLMCommandRef                           gCmdToggle = nullptr;
+XPLMCommandRef                           gCmdBringWindow = nullptr;
+XPLMCommandRef                           gCmdPause = nullptr;
+XPLMMenuID                               gMenu = nullptr;
+int                                      gReshowMain = 0;   // VR: frames until the window shows again
+
+// Pauses (true: the levers back to X-Plane) or resumes; saved in [run].
+void SetPaused_cai(bool paused)
+{
+    if (gSettings.paused == paused)
+        return;
+    gSettings.paused = paused;
+    std::string error;
+    gSettings.Save_cai(error);
+    if (paused && gThrottles)
+        gThrottles->Release_cai("paused");
+    LOG_INFO("levers {}", paused ? "paused: given back to X-Plane" : "resumed");
+    if (gWindow)
+        gWindow->Say_cai(paused ? "Paused: the levers are X-Plane's" : "Resumed");
+}
+
+// Remembers the window's size in the settings (2D and VR share it).
+void RememberSize_cai()
+{
+    if (!gWindow)
+        return;
+    int width = 0, height = 0;
+    gWindow->Size_cai(width, height);
+    if (width >= sl::info::kWindowMinWidth && height >= sl::info::kWindowMinHeight &&
+        (width != gSettings.window.width || height != gSettings.window.height)) {
+        gSettings.window.width = std::min(width, sl::info::kWindowMaxWidth);
+        gSettings.window.height = std::min(height, sl::info::kWindowMaxHeight);
+        std::string error;
+        gSettings.Save_cai(error);
+        LOG_DEBUG("window size {} x {} saved", gSettings.window.width, gSettings.window.height);
+    }
+}
+
+// Shows or hides the window (created on first use).
+void ToggleWindow_cai()
+{
+    ImGuiContext* prevContext = ImGui::GetCurrentContext();
+    if (!gWindow) {
+        const int width = gSettings.window.width > 0 ? gSettings.window.width : sl::info::kWindowWidth;
+        const int height = gSettings.window.height > 0 ? gSettings.window.height : sl::info::kWindowHeight;
+        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, SetPaused_cai, width, height);
+        gWindow->SetVisible(true);          // moves itself into VR when VR is on
+        gWindow->BringWindowToFront();
+        LOG_DEBUG("window created {} x {} (in VR: {})", width, height, gWindow->IsInVR());
+    } else {
+        const bool show = !gWindow->GetVisible();
+        if (!show)
+            RememberSize_cai();
+        gWindow->SetVisible(show);
+        if (show && !gWindow->IsPoppedOut())
+            gWindow->BringWindowToFront();
+        LOG_DEBUG("window {}", show ? "shown" : "hidden");
+    }
+    if (prevContext)
+        ImGui::SetCurrentContext(prevContext);
+}
+
+// Brings the window in front of me: closed, it opens; in VR it closes and opens again on the
+// next frames, where X-Plane places it in front of me; in 2D it comes to the front.
+void BringWindow_cai()
+{
+    if (!gWindow || !gWindow->GetVisible()) {
+        ToggleWindow_cai();
+        return;
+    }
+    ImGuiContext* prevContext = ImGui::GetCurrentContext();
+    if (gWindow->IsInVR()) {
+        gWindow->SetVisible(false);
+        gReshowMain = 2;
+    } else if (!gWindow->IsPoppedOut()) {
+        gWindow->BringWindowToFront();
+    }
+    if (prevContext)
+        ImGui::SetCurrentContext(prevContext);
+}
+
+// Reads the user's aircraft and tells the profiles (a new one waits for a confirmation).
+void ReadAircraft_cai()
+{
+    sl::profile::Aircraft aircraft;
+    if (const auto user = sl::xp::GetUserAircraft_cai()) {
+        aircraft.name = user->displayName;
+        std::error_code ec;
+        const std::filesystem::path relative = std::filesystem::relative(user->acfFile, sl::Globals::get_cai().xplaneFolder, ec);
+        std::string acf = sl::Utils::Utf8_cai(ec || relative.empty() ? user->acfFile : relative);
+        for (char& c : acf)
+            if (c == '\\')
+                c = '/';
+        aircraft.acf = acf;
+    }
+    aircraft.engines = gThrottles ? gThrottles->Engines_cai() : 0;
+    gProfiles->SetAircraft_cai(aircraft);
+}
+
+// Every frame: the axes, then the throttles; then window actions asked for while it drew.
+float FlightLoop_cai(float, float, int, void*)
+{
+    sl::log::FlushMirror_cai();
+    gAxes.Refresh_cai();
+    if (gThrottles && gProfiles) {
+        const bool run = !gSettings.paused && gProfiles->Confirmed_cai();
+        gThrottles->Tick_cai(gProfiles->Active_cai(), gAxes.Values_cai(), run);
+    }
+    if (gReshowMain > 0 && --gReshowMain == 0 && gWindow) {
+        ImGuiContext* prevContext = ImGui::GetCurrentContext();
+        gWindow->SetVisible(true);             // shown again, X-Plane places it in front of me (VR)
+        if (prevContext)
+            ImGui::SetCurrentContext(prevContext);
+    }
+    return -1.0f;                              // again next frame
+}
+
+// The commands' handler.
+int CommandHandler_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void*)
+{
+    if (phase != xplm_CommandBegin)
+        return 0;
+    if (cmd == gCmdToggle)
+        ToggleWindow_cai();
+    else if (cmd == gCmdBringWindow)
+        BringWindow_cai();
+    else if (cmd == gCmdPause)
+        SetPaused_cai(!gSettings.paused);
+    return 0;   // consumed
+}
+
+// Keeps the window usable when X-Plane enters / leaves VR.
+void FollowVr_cai(int msg)
+{
+    sl::Globals::get_cai().inVr = msg == XPLM_MSG_ENTERED_VR;
+    if (!gWindow || !gWindow->GetVisible())
+        return;
+    if (msg == XPLM_MSG_ENTERED_VR) {
+        if (!gWindow->IsPoppedOut())
+            gWindow->SetWindowPositioningMode(xplm_WindowVR);
+    } else if (msg == XPLM_MSG_EXITING_VR && gWindow->IsInVR()) {
+        // The 2D geometry is lost while in VR: back to the middle of the screen, the same size.
+        const int width = gSettings.window.width > 0 ? gSettings.window.width : sl::info::kWindowWidth;
+        const int height = gSettings.window.height > 0 ? gSettings.window.height : sl::info::kWindowHeight;
+        const WindowGeometry centered = WindowGeometry::Centered(width, height);
+        gWindow->SetWindowPositioningMode(xplm_WindowPositionFree);
+        gWindow->SetWindowGeometry(centered.left, centered.top, centered.right, centered.bottom);
+    }
+}
+
+} // namespace
+
+// --- X-Plane plugin interface (names required by X-Plane) ------------------------------
+
+PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
+{
+    std::snprintf(outName, 256, "%s %s.%s", sl::info::kPluginName.data(), sl::info::kVersion.data(), sl::info::kBuild.data());
+    std::snprintf(outSig, 256, "%s", sl::info::kPluginId.data());
+    std::snprintf(outDesc, 256, "%s", sl::info::kPluginDesc.data());
+
+    XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
+
+    sl::Globals& globals  = sl::Globals::get_cai();
+    globals.pluginFolder  = sl::xp::GetPluginFolder_cai();
+    globals.xplaneFolder  = sl::xp::GetXPlaneFolder_cai();
+    globals.xplaneVersion = sl::xp::GetXPlaneVersion_cai();
+
+    sl::log::SetMirrorSink_cai(XPLMDebugString, true);    // X-Plane's Log.txt: warnings, errors and the start line
+    sl::log::SetMirrorLevel_cai(sl::log::Level::Warning);
+    sl::log::Init_cai(sl::info::kPluginId, globals.pluginFolder);
+    LOG_INFO("{} version {}.{} starting in X-Plane {}, log file: {}", sl::info::kPluginName, sl::info::kVersion, sl::info::kBuild,
+             globals.xplaneVersion, sl::Utils::Utf8_cai(sl::log::GetLogFilePath_cai()));
+    sl::log::Mirror_cai(fmt::format("version {}.{}, its log: {}", sl::info::kVersion, sl::info::kBuild,
+                                    sl::Utils::Utf8_cai(sl::log::GetLogFilePath_cai())));
+
+    std::string settingsError;
+    gSettings.Load_cai(globals.pluginFolder / std::string(sl::info::kSettingsFile), settingsError);
+    if (gSettings.logLevel >= 0)                           // [debug] log_level: info or debug, in any build
+        sl::log::SetLevel_cai(gSettings.logLevel == 1 ? sl::log::Level::Debug : sl::log::Level::Info);
+    LOG_INFO("log level: {}{}", sl::log::IsEnabled_cai(sl::log::Level::Debug) ? "debug" : "info",
+             gSettings.logLevel < 0 ? " (the build's default)" : "");
+    gProfiles = std::make_unique<sl::profile::ProfileSet>(gSettings, globals.profilesFolder_cai());
+    gProfiles->Load_cai();
+    XPLMRegisterFlightLoopCallback(FlightLoop_cai, -1.0f, nullptr);
+
+    gCmdToggle = XPLMCreateCommand(sl::info::kCmdToggle.data(), sl::info::kCmdToggleDesc.data());
+    XPLMRegisterCommandHandler(gCmdToggle, CommandHandler_cai, 1, nullptr);
+    gCmdBringWindow = XPLMCreateCommand(sl::info::kCmdBringWindow.data(), sl::info::kCmdBringWindowDesc.data());
+    XPLMRegisterCommandHandler(gCmdBringWindow, CommandHandler_cai, 1, nullptr);
+    gCmdPause = XPLMCreateCommand(sl::info::kCmdPause.data(), sl::info::kCmdPauseDesc.data());
+    XPLMRegisterCommandHandler(gCmdPause, CommandHandler_cai, 1, nullptr);
+
+    const int slot = XPLMAppendMenuItem(XPLMFindPluginsMenu(), sl::info::kPluginName.data(), nullptr, 0);
+    gMenu = XPLMCreateMenu(sl::info::kPluginName.data(), XPLMFindPluginsMenu(), slot, nullptr, nullptr);
+    XPLMAppendMenuItemWithCommand(gMenu, sl::info::kMenuToggle.data(), gCmdToggle);
+    XPLMAppendMenuItemWithCommand(gMenu, sl::info::kMenuPause.data(), gCmdPause);
+
+    LOG_INFO("started");
+    return 1;
+}
+
+PLUGIN_API void XPluginStop(void)
+{
+    XPLMUnregisterFlightLoopCallback(FlightLoop_cai, nullptr);
+    for (XPLMCommandRef* cmd : {&gCmdToggle, &gCmdBringWindow, &gCmdPause}) {
+        if (*cmd) {
+            XPLMUnregisterCommandHandler(*cmd, CommandHandler_cai, 1, nullptr);
+            *cmd = nullptr;
+        }
+    }
+    if (gMenu) {
+        XPLMDestroyMenu(gMenu);
+        gMenu = nullptr;
+    }
+    if (gProfiles && gProfiles->Changed_cai())
+        LOG_WARN("the profile in use had changes that were not saved; they are dropped");
+    gProfiles.reset();
+    LOG_INFO("stopped");
+    sl::log::FlushMirror_cai();
+    sl::log::SetMirrorSink_cai(nullptr);   // nothing reaches the SDK after XPluginStop (e.g. from static destructors)
+    sl::log::Shutdown_cai();
+}
+
+PLUGIN_API int XPluginEnable(void)
+{
+    sl::fonts::Initialize_cai();
+    gThrottles = std::make_unique<sl::engine::ThrottleWriter>();
+    ReadAircraft_cai();
+    LOG_INFO("enabled{}", gSettings.paused ? " (paused: [run] paused=1)" : "");
+    return 1;
+}
+
+PLUGIN_API void XPluginDisable(void)
+{
+    // No drawing happens while disabled, so the window can be deleted directly.
+    if (gThrottles)
+        gThrottles->Release_cai("the plugin was disabled");
+    gThrottles.reset();
+    RememberSize_cai();
+    gWindow.reset();
+    sl::fonts::Shutdown_cai();
+    LOG_INFO("disabled");
+}
+
+PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int msg, void* param)
+{
+    switch (msg) {
+        case XPLM_MSG_ENTERED_VR:
+        case XPLM_MSG_EXITING_VR:
+            LOG_DEBUG("{} VR", msg == XPLM_MSG_ENTERED_VR ? "entered" : "exiting");
+            FollowVr_cai(msg);
+            break;
+        case XPLM_MSG_PLANE_LOADED:
+            // param is the plane index; 0 = the user's aircraft.
+            if (reinterpret_cast<intptr_t>(param) == 0 && gProfiles) {
+                if (gThrottles)
+                    gThrottles->Release_cai("an aircraft was loaded");
+                ReadAircraft_cai();
+            }
+            break;
+        default:
+            break;
+    }
+}

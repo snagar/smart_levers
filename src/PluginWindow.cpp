@@ -1,0 +1,154 @@
+// smart_levers - the plugin's main window
+
+#include "PluginWindow.h"
+
+#include <string>
+
+#include "fmt/format.h"
+#include "IconsFontAwesome5.h"
+
+#include "SharedInfo.h"
+#include "shared/engine/ThrottleWriter.h"
+#include "shared/log/Log.h"
+#include "shared/profile/ProfileSet.h"
+#include "shared/settings/Settings.h"
+#include "shared/ui/Clipboard.h"
+#include "shared/ui/Steps.h"
+#include "shared/ui/Theme.h"
+#include "shared/ui/Widgets.h"
+
+namespace sl {
+
+PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
+                           engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused, int width, int height)
+    : ImgWindow(WindowGeometry::Centered(width, height, xplm_WindowDecorationRoundRectangle), xplm_WindowDecorationRoundRectangle,
+                xplm_WindowLayerFloatingWindows),
+      mCtx{profiles, settings, axes, throttles, {}, std::move(setPaused), {}, {}, false},
+      mProfiles(mCtx),
+      mLevers(mCtx),
+      mMappings(mCtx),
+      mLive(mCtx),
+      mAbout(mCtx)
+{
+    ui::InstallClipboard_cai();                     // Linux: Ctrl+C / Ctrl+V reach the system clipboard
+    SetWindowTitle(fmt::format("{} {}.{}", info::kPluginName, info::kVersion, info::kBuild));
+    SetWindowResizingLimits(info::kWindowMinWidth, info::kWindowMinHeight, info::kWindowMaxWidth, info::kWindowMaxHeight);
+    auto lmbda_show = [this](Page page) { ShowPage_cai(page); };
+    mCtx.show = lmbda_show;
+    auto lmbda_openAbout = [this]() { mAbout.Open_cai(); };
+    mProfiles.SetOpenAbout_cai(lmbda_openAbout);
+    // The ImgWindow constructor leaves this window's ImGui context current.
+    ImGui::GetIO().IniFilename = nullptr;          // no imgui.ini in X-Plane's folder
+    ui::theme::ApplyBaseStyle_cai();
+}
+
+// No scroll bar on the window itself: the pages scroll their own lists.
+ImGuiWindowFlags_ PluginWindow::beforeBegin()
+{
+    return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+}
+
+// Shows `page`.
+void PluginWindow::ShowPage_cai(Page page)
+{
+    if (page == Page::Levers && mPage != Page::Levers)
+        mLevers.Restart_cai();                      // listen from the values now
+    LOG_DEBUG("page {}", static_cast<int>(page));
+    mPage = page;
+}
+
+// The window's size now.
+void PluginWindow::Size_cai(int& width, int& height) const
+{
+    if (IsInVR()) {
+        GetWindowGeometryVR(width, height);
+        return;
+    }
+    int left = 0, top = 0, right = 0, bottom = 0;
+    if (IsPoppedOut())
+        GetWindowGeometryOS(left, top, right, bottom);
+    else
+        GetWindowGeometry(left, top, right, bottom);
+    width = right - left;
+    height = top - bottom;
+}
+
+// Draws the step strip, the page and the status line.
+void PluginWindow::buildInterface()
+{
+    ui_steps_cai();
+    const float statusH = ImGui::GetFrameHeightWithSpacing() + 2.0f;
+    ImGui::BeginChild("##page", ImVec2(0.0f, -statusH));
+    switch (mPage) {
+        case Page::Profiles: mProfiles.ui_draw_cai(); break;
+        case Page::Levers:   mLevers.ui_draw_cai();   break;
+        case Page::Mappings: mMappings.ui_draw_cai(); break;
+        case Page::Live:     mLive.ui_draw_cai();     break;
+    }
+    ImGui::EndChild();
+    ui_status_cai();
+    mAbout.ui_draw_cai();
+}
+
+// The step strip.
+void PluginWindow::ui_steps_cai()
+{
+    const profile::Profile* p = mCtx.profiles.Active_cai();
+    const bool profileDone = p && mCtx.profiles.Confirmed_cai();
+    const bool leversDone = p && !p->levers.empty();
+    const bool mappingsDone = p && p->ActiveMappings_cai() > 0 && !mCtx.profiles.Changed_cai();
+    const bool liveDone = mCtx.throttles.Status_cai().taking;
+    const ui::Step steps[] = {
+        {"Profile", profileDone, true},
+        {"Levers", leversDone, true},
+        {"Mappings", mappingsDone, true},
+        {"Check live", liveDone, true},
+        {"Events", false, false},                   // a later build
+    };
+    const int current = static_cast<int>(mPage);
+    const int clicked = ui::ui_step_strip_cai(steps, 5, current);
+    if (clicked >= 0 && clicked <= 3 && clicked != current)
+        ShowPage_cai(static_cast<Page>(clicked));
+}
+
+// The status line: running or paused, and the last message.
+void PluginWindow::ui_status_cai()
+{
+    const engine::ThrottleStatus& status = mCtx.throttles.Status_cai();
+    const bool paused = mCtx.settings.paused;
+    if (paused) {
+        if (ui::ui_color_button_cai(ICON_FA_PLAY " Resume", ImVec2(0, 0), ui::theme::kSaved))
+            mCtx.setPaused(false);
+    } else if (ui::ui_color_button_cai(ICON_FA_PAUSE " Pause", ImVec2(0, 0), ui::theme::kButtonOff)) {
+        mCtx.setPaused(true);
+    }
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    if (mCtx.message != mShownMessage) {               // a new message: shown for 8 seconds
+        mShownMessage = mCtx.message;
+        mMessageSince = ImGui::GetTime();
+    } else if (!mCtx.message.empty() && ImGui::GetTime() - mMessageSince > 8.0) {
+        mCtx.message.clear();
+        mShownMessage.clear();
+    }
+    if (!mCtx.message.empty()) {
+        ui::ui_text_ellipsis_cai(mCtx.message, ImGui::GetContentRegionAvail().x,
+                                 mCtx.messageIsError ? &ui::theme::kErrorText : &ui::theme::kText);
+        return;
+    }
+    const profile::Profile* p = mCtx.profiles.Active_cai();
+    std::string line;
+    if (paused)
+        line = "Paused: the levers are X-Plane's";
+    else if (status.taking)
+        line = fmt::format("Running: \"{}\"{}", p ? p->name : std::string(), mCtx.profiles.Changed_cai() ? " (not saved)" : "");
+    else if (!p)
+        line = "No profile in use";
+    else if (!mCtx.profiles.Confirmed_cai())
+        line = fmt::format("\"{}\" waits for \"Use on this aircraft\"", p->name);
+    else
+        line = fmt::format("\"{}\": no throttle mapping on", p->name);
+    ui::ui_text_ellipsis_cai(line, ImGui::GetContentRegionAvail().x, status.taking ? &ui::theme::kSavedText : &ui::theme::kTextDim);
+}
+
+} // namespace sl
