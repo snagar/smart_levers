@@ -49,12 +49,117 @@
 #include <map>
 #if defined(__APPLE__) || defined(__MACH__)
 #include <ApplicationServices/ApplicationServices.h>
+#include <dlfcn.h>
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
 #endif
+
+// Returns false when X-Plane is running unfocused in the background (e.g. user
+// Cmd-Tabbed / Alt-Tabbed to another desktop application). Software cursors are
+// always suppressed while unfocused to avoid drawing ImGui's cursor underneath the
+// foreground app's OS hardware cursor; hover coordinates are also suppressed by
+// default unless opted in via SetAllowBackgroundHover(true). Uses runtime symbol
+// lookup so downstream plugins require zero extra linker flags (-lobjc / AppKit / user32).
+static bool IsHostAppForeground()
+{
+#if defined(__APPLE__) || defined(__MACH__)
+#if defined(__arm64__) || defined(__aarch64__)
+    typedef bool ObjCBool;
+#else
+    typedef signed char ObjCBool;
+#endif
+    typedef void* (*SelRegisterNameFn)(const char*);
+    typedef ObjCBool (*MsgSendBoolFn)(void*, void*);
+
+    static bool          s_Resolved    = false;
+    static void**        s_NSAppPtr    = nullptr;
+    static void*         s_IsActiveSel = nullptr;
+    static MsgSendBoolFn s_MsgSend     = nullptr;
+
+    if (!s_Resolved) {
+        s_NSAppPtr = reinterpret_cast<void**>(dlsym(RTLD_DEFAULT, "NSApp"));
+        SelRegisterNameFn selFn = reinterpret_cast<SelRegisterNameFn>(dlsym(RTLD_DEFAULT, "sel_registerName"));
+        s_MsgSend = reinterpret_cast<MsgSendBoolFn>(dlsym(RTLD_DEFAULT, "objc_msgSend"));
+        if (selFn) {
+            s_IsActiveSel = selFn("isActive");
+        }
+        s_Resolved = true;
+    }
+    if (s_NSAppPtr && *s_NSAppPtr && s_IsActiveSel && s_MsgSend) {
+        return s_MsgSend(*s_NSAppPtr, s_IsActiveSel) != 0;
+    }
+    return true;
+#elif defined(_WIN32)
+    typedef HWND  (WINAPI *GetForegroundWindowFn)();
+    typedef DWORD (WINAPI *GetWindowThreadProcessIdFn)(HWND, LPDWORD);
+
+    static bool                       s_Resolved  = false;
+    static GetForegroundWindowFn      s_GetFgWnd  = nullptr;
+    static GetWindowThreadProcessIdFn s_GetWndPid = nullptr;
+
+    if (!s_Resolved) {
+        HMODULE user32 = GetModuleHandleA("user32.dll");
+        if (user32) {
+            s_GetFgWnd  = reinterpret_cast<GetForegroundWindowFn>(reinterpret_cast<void*>(GetProcAddress(user32, "GetForegroundWindow")));
+            s_GetWndPid = reinterpret_cast<GetWindowThreadProcessIdFn>(reinterpret_cast<void*>(GetProcAddress(user32, "GetWindowThreadProcessId")));
+        }
+        s_Resolved = true;
+    }
+    if (s_GetFgWnd && s_GetWndPid) {
+        HWND fgWnd = s_GetFgWnd();
+        if (!fgWnd) return false;
+        DWORD fgPid = 0;
+        s_GetWndPid(fgWnd, &fgPid);
+        return (fgPid == GetCurrentProcessId());
+    }
+    return true;
+#else
+    return true;
+#endif
+}
+
+XPLMKeyFlags
+ImgWindow::GetModifierKeys(bool* outIsLive)
+{
+    using GetModifierKeysFn = XPLMKeyFlags (*)();
+    static bool sResolved = false;
+    static GetModifierKeysFn sGetModifierKeys = nullptr;
+    if (!sResolved) {
+        sGetModifierKeys = reinterpret_cast<GetModifierKeysFn>(XPLMFindSymbol("XPLMGetModifierKeys"));
+        sResolved = true;
+    }
+
+    if (sGetModifierKeys) {
+        if (outIsLive) *outIsLive = true;
+        return sGetModifierKeys();
+    }
+
+    // XPLM 440 xplm_CapsLockFlag bit (32) for consistent return semantics on older SDK headers
+    constexpr XPLMKeyFlags kCapsLockFlag = 32;
+    XPLMKeyFlags flags = 0;
+
+#if defined(__APPLE__) || defined(__MACH__)
+    const CGEventFlags modFlags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
+    if (modFlags & kCGEventFlagMaskShift)      flags |= xplm_ShiftFlag;
+    if (modFlags & kCGEventFlagMaskAlternate)  flags |= xplm_OptionAltFlag;
+    if (modFlags & (kCGEventFlagMaskControl | kCGEventFlagMaskCommand)) flags |= xplm_ControlFlag;
+    if (modFlags & kCGEventFlagMaskAlphaShift) flags |= kCapsLockFlag;
+    if (outIsLive) *outIsLive = true;
+#elif defined(_WIN32)
+    if ((GetKeyState(VK_SHIFT)   & 0x8000) != 0) flags |= xplm_ShiftFlag;
+    if ((GetKeyState(VK_MENU)    & 0x8000) != 0) flags |= xplm_OptionAltFlag;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) flags |= xplm_ControlFlag;
+    if ((GetKeyState(VK_CAPITAL) & 0x0001) != 0) flags |= kCapsLockFlag;
+    if (outIsLive) *outIsLive = true;
+#else
+    if (outIsLive) *outIsLive = false;
+#endif
+
+    return flags;
+}
 
 /* ImGui version checks and refactor macros.
  * IMGUI_V190_REFACTOR defined for ImGui v1.90.0 and above (keyboard API refactor).
@@ -203,6 +308,7 @@ ImgWindow* ImgWindow::s_CurrentBuildingWindow = nullptr;
 int ImgWindow::sBlankoutUntilCycle = 0;
 int ImgWindow::sTopMenuBarMargin = ImgWindow::kDefaultTopMenuBarMargin;
 int ImgWindow::sSystemTitleBarHeight = ImgWindow::kDefaultSystemTitleBarHeight;
+bool ImgWindow::sSpanMonitorsForCentering = false;
 
 // Tracks textures pending destruction and the cycle they were queued
 static std::vector<std::pair<ImTextureID, int>> s_TexturesPendingDestruction;
@@ -303,7 +409,7 @@ void CheckAndRebuildAtlas(ImFontAtlas* atlas, ImTextureID& textureID)
                     ImgWindow::DeleteTexture(textureID);
                 }
                 
-                std::vector<unsigned char> lin_pixels(outInfo.pixels, outInfo.pixels + (outInfo.width * outInfo.height * 4));
+                std::vector<unsigned char> lin_pixels(outInfo.pixels, outInfo.pixels + (static_cast<size_t>(outInfo.width) * static_cast<size_t>(outInfo.height) * 4));
                 
                 // N.B.: ImGui's font atlas generator can sometimes leave RGB values as black (0,0,0) in otherwise fully transparent areas.
                 // Because X-Plane Panel Graphics uses straight alpha blending, those black pixels would bleed into the semi-transparent,
@@ -312,7 +418,7 @@ void CheckAndRebuildAtlas(ImFontAtlas* atlas, ImTextureID& textureID)
                 // so the text color comes 100% from the vertex color.
                 // (This loop only runs ONCE when the font atlas is rebuilt, so the CPU cost is negligible. It does NOT run every frame!)
                 for (int i = 0; i < outInfo.width * outInfo.height; i++) {
-                    unsigned char* p = &lin_pixels[i * 4];
+                    unsigned char* p = &lin_pixels[static_cast<size_t>(i) * 4];
                     p[0] = 255;
                     p[1] = 255;
                     p[2] = 255;
@@ -518,23 +624,22 @@ ImgWindow::ImgWindow(
     } else 
 #endif
     {
-        XPLMCreateWindow_t windowParams = {
-            sizeof(windowParams),
-            left,
-            top,
-            right,
-            bottom,
-            0,
-            DrawWindowCB,
-            HandleMouseClickCB,
-            HandleKeyFuncCB,
-            HandleCursorFuncCB,
-            HandleMouseWheelFuncCB,
-            reinterpret_cast<void*>(this),
-            decoration,
-            layer,
-            HandleRightClickFuncCB,
-        };
+        XPLMCreateWindow_t windowParams = {};
+        windowParams.structSize = sizeof(windowParams);
+        windowParams.left = left;
+        windowParams.top = top;
+        windowParams.right = right;
+        windowParams.bottom = bottom;
+        windowParams.visible = 0;
+        windowParams.drawWindowFunc = DrawWindowCB;
+        windowParams.handleMouseClickFunc = HandleMouseClickCB;
+        windowParams.handleKeyFunc = HandleKeyFuncCB;
+        windowParams.handleCursorFunc = HandleCursorFuncCB;
+        windowParams.handleMouseWheelFunc = HandleMouseWheelFuncCB;
+        windowParams.refcon = reinterpret_cast<void*>(this);
+        windowParams.decorateAsFloatingWindow = decoration;
+        windowParams.layer = layer;
+        windowParams.handleRightClickFunc = HandleRightClickFuncCB;
         mWindowID = XPLMCreateWindowEx(&windowParams);
     }
 
@@ -600,11 +705,167 @@ ImgWindow::~ImgWindow()
     XPLMDestroyWindow(mWindowID);
 }
 
+namespace {
+struct GlobalMonitorInfo {
+    int index = 0;
+    int l = 0, t = 0, r = 0, b = 0;
+    bool containsOrigin = false;
+    bool isMain = false;
+};
+
+static std::vector<GlobalMonitorInfo> QueryGlobalMonitors()
+{
+    std::vector<GlobalMonitorInfo> monitors;
+#if defined(XPLM300)
+    XPLMGetAllMonitorBoundsGlobal([](int inMonitorIndex, int inLeftBx, int inTopBx, int inRightBx, int inBottomBx, void* inRefcon) {
+        auto* vec = static_cast<std::vector<GlobalMonitorInfo>*>(inRefcon);
+        if (!vec) return;
+        GlobalMonitorInfo info;
+        info.index = inMonitorIndex;
+        info.l = inLeftBx;
+        info.t = inTopBx;
+        info.r = inRightBx;
+        info.b = inBottomBx;
+        info.containsOrigin = (inLeftBx <= 0 && inRightBx > 0 && inBottomBx <= 0 && inTopBx > 0);
+        vec->push_back(info);
+    }, &monitors);
+
+    if (!monitors.empty()) {
+        size_t mainIdx = 0;
+        bool foundOrigin = false;
+        for (size_t i = 0; i < monitors.size(); ++i) {
+            if (monitors[i].containsOrigin) {
+                mainIdx = i;
+                foundOrigin = true;
+                break;
+            }
+            if (monitors[i].index < monitors[mainIdx].index) {
+                mainIdx = i;
+            }
+        }
+        (void)foundOrigin;
+        monitors[mainIdx].isMain = true;
+    }
+#endif
+    return monitors;
+}
+
+// Finds the monitor that best overlaps (winL, winT, winR, winB).
+// Returns true if the window overlaps the chosen monitor (overlap > 0), or false if completely off-screen
+// (in which case outMonL..B are populated with the closest monitor for ClampGeometryToScreen, and the caller
+// can choose whether to snap to Main Monitor center in Sanitize).
+static bool FindTargetGlobalMonitor(
+    int winL, int winT, int winR, int winB,
+    int& outMonL, int& outMonT, int& outMonR, int& outMonB,
+    bool& outIsMainMonitor)
+{
+    if (!ImgWindow::GetSpanMonitorsForCentering()) {
+        std::vector<GlobalMonitorInfo> monitors = QueryGlobalMonitors();
+        if (!monitors.empty()) {
+            const int winMinX = (std::min)(winL, winR);
+            const int winMaxX = (std::max)(winL, winR);
+            const int winMinY = (std::min)(winB, winT);
+            const int winMaxY = (std::max)(winB, winT);
+            const int cx = (winMinX + winMaxX) / 2;
+            const int cy = (winMinY + winMaxY) / 2;
+
+            size_t bestIdx = 0;
+            long long bestOverlap = -1;
+            long long bestDistSq = 0;
+            for (size_t i = 0; i < monitors.size(); ++i) {
+                const auto& m = monitors[i];
+                const int ix0 = (std::max)(winMinX, m.l);
+                const int iy0 = (std::max)(winMinY, m.b);
+                const int ix1 = (std::min)(winMaxX, m.r);
+                const int iy1 = (std::min)(winMaxY, m.t);
+                const long long overlap = (ix1 > ix0 && iy1 > iy0)
+                    ? static_cast<long long>(ix1 - ix0) * static_cast<long long>(iy1 - iy0)
+                    : 0;
+                const long long dx = (cx < m.l) ? (m.l - cx) : ((cx > m.r) ? (cx - m.r) : 0);
+                const long long dy = (cy < m.b) ? (m.b - cy) : ((cy > m.t) ? (cy - m.t) : 0);
+                const long long distSq = dx * dx + dy * dy;
+
+                if (i == 0 ||
+                    overlap > bestOverlap ||
+                    (overlap == bestOverlap && distSq < bestDistSq) ||
+                    (overlap == bestOverlap && distSq == bestDistSq && m.isMain)) {
+                    bestIdx = i;
+                    bestOverlap = overlap;
+                    bestDistSq = distSq;
+                }
+            }
+
+            const auto& chosen = monitors[bestIdx];
+            outMonL = chosen.l;
+            outMonT = chosen.t;
+            outMonR = chosen.r;
+            outMonB = chosen.b;
+            outIsMainMonitor = chosen.isMain;
+            return (bestOverlap > 0);
+        }
+    }
+
+    int sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
+    XPLMGetScreenBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    outMonL = sLeft;
+    outMonT = sTop;
+    outMonR = sRight;
+    outMonB = sBottom;
+    outIsMainMonitor = true;
+
+    const int ix0 = (std::max)((std::min)(winL, winR), sLeft);
+    const int iy0 = (std::max)((std::min)(winB, winT), sBottom);
+    const int ix1 = (std::min)((std::max)(winL, winR), sRight);
+    const int iy1 = (std::min)((std::max)(winB, winT), sTop);
+    return (ix1 > ix0 && iy1 > iy0);
+}
+} // namespace
+
+void
+ImgWindow::GetMainMonitorBoundsGlobal(int* outLeft, int* outTop, int* outRight, int* outBottom)
+{
+    int l = 0, t = 0, r = 0, b = 0;
+    std::vector<GlobalMonitorInfo> monitors = QueryGlobalMonitors();
+    bool found = false;
+    for (size_t i = 0; i < monitors.size(); ++i) {
+        if (monitors[i].isMain) {
+            l = monitors[i].l;
+            t = monitors[i].t;
+            r = monitors[i].r;
+            b = monitors[i].b;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        XPLMGetScreenBoundsGlobal(&l, &t, &r, &b);
+    }
+    if (outLeft)   *outLeft   = l;
+    if (outTop)    *outTop    = t;
+    if (outRight)  *outRight  = r;
+    if (outBottom) *outBottom = b;
+}
+
+WindowGeometry
+WindowGeometry::FromMainMonitorTopLeft(int offsetX, int offsetY, int width, int height, XPLMWindowDecoration decoration)
+{
+    int sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
+    ImgWindow::GetMainMonitorBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    int effective_sTop = sTop - ImgWindow::GetTopMargin(decoration);
+    int x = sLeft + offsetX;
+    int y = effective_sTop - offsetY;
+    return WindowGeometry(x, y, x + width, y - height);
+}
+
 WindowGeometry
 WindowGeometry::Centered(int width, int height, XPLMWindowDecoration decoration)
 {
     int sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
-    XPLMGetScreenBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    if (ImgWindow::GetSpanMonitorsForCentering()) {
+        XPLMGetScreenBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    } else {
+        ImgWindow::GetMainMonitorBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    }
     int sWidth  = sRight - sLeft;
     int effective_sTop = sTop - ImgWindow::GetTopMargin(decoration);
     int sHeight = effective_sTop - sBottom;
@@ -642,8 +903,14 @@ WindowGeometry::Sanitize(
     }
 
     int sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
-    XPLMGetScreenBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
-    const int effective_sTop = sTop - ImgWindow::GetTopMargin(decoration);
+    bool isMainMonitor = true;
+    const bool hasMonitorOverlap = FindTargetGlobalMonitor(l, t, r, b, sLeft, sTop, sRight, sBottom, isMainMonitor);
+    if (!hasMonitorOverlap) {
+        return Centered(w > 0 ? w : defaultW, h > 0 ? h : defaultH, decoration);
+    }
+
+    // Only the Main Monitor has X-Plane's top menu bar trigger zone
+    const int effective_sTop = isMainMonitor ? (sTop - ImgWindow::GetTopMargin(decoration)) : sTop;
 
     int interLeft   = (std::max)(l, sLeft);
     int interRight  = (std::min)(r, sRight);
@@ -753,9 +1020,12 @@ ImgWindow::ClampGeometryToScreen(
     int top_margin)
 {
     int sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
-    XPLMGetScreenBoundsGlobal(&sLeft, &sTop, &sRight, &sBottom);
+    bool isMainMonitor = true;
+    FindTargetGlobalMonitor(in_out_l, in_out_t, in_out_r, in_out_b, sLeft, sTop, sRight, sBottom, isMainMonitor);
 
-    const int topMargin = (top_margin >= 0) ? top_margin : GetTopMargin(xplm_WindowDecorationRoundRectangle);
+    const int topMargin = isMainMonitor
+        ? ((top_margin >= 0) ? top_margin : GetTopMargin(xplm_WindowDecorationRoundRectangle))
+        : 0;
     const int effective_sTop = sTop - topMargin;
 
     int req_w = std::abs(in_out_r - in_out_l);
@@ -1115,11 +1385,19 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
         io.DisplayFramebufferScale.y != 1.0)
         draw_data->ScaleClipRects(io.DisplayFramebufferScale);
 
+    // ImDrawData::CmdLists became ImVector<ImDrawList*> in Dear ImGui v1.89.8+,
+    // and CmdListsCount was obsoleted in Dear ImGui v1.93.0.
+#ifdef IMGUI_V190_REFACTOR
+    const int cmdListsCount = draw_data->CmdLists.Size;
+#else
+    const int cmdListsCount = draw_data->CmdListsCount;
+#endif
+
 #if defined(IMGWINDOW_USE_PANEL_GRAPHICS)
     if (ImgPanelGraphics::IsAvailable()) {
         LogBackendOnce(true);
 
-        if (mFontTexture == (ImTextureID)0 || draw_data->CmdListsCount == 0)
+        if (mFontTexture == (ImTextureID)0 || cmdListsCount == 0)
             return;
 
         int left, top, right, bottom;
@@ -1131,7 +1409,7 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
         ImgPanelGraphics::TransformScale(1.0f, -1.0f);
 
         // Render command lists
-        for (int n = 0; n < draw_data->CmdListsCount; n++)
+        for (int n = 0; n < cmdListsCount; n++)
         {
             const ImDrawList* cmd_list = draw_data->CmdLists[n];
 
@@ -1143,7 +1421,7 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
             mesh.indices = (const uint16_t*)cmd_list->IdxBuffer.Data;
             
             std::vector<XPLMDrawCall_t> draw_calls;
-            draw_calls.reserve(cmd_list->CmdBuffer.Size);
+            draw_calls.reserve(static_cast<size_t>(cmd_list->CmdBuffer.Size));
 
             for (int cmd_i = 0; cmd_i < cmd_list->CmdBuffer.Size; cmd_i++)
             {
@@ -1175,9 +1453,9 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
                     dc.scissors[1] = pcmd->ClipRect.y;
                     dc.scissors[2] = pcmd->ClipRect.z;
                     dc.scissors[3] = pcmd->ClipRect.w;
-                    dc.idx_offset = pcmd->IdxOffset;
-                    dc.element_count = pcmd->ElemCount;
-                    dc.vtx_offset = pcmd->VtxOffset;
+                    dc.idx_offset = static_cast<int>(pcmd->IdxOffset);
+                    dc.element_count = static_cast<int>(pcmd->ElemCount);
+                    dc.vtx_offset = static_cast<int>(pcmd->VtxOffset);
                     draw_calls.push_back(dc);
                 }
             }
@@ -1217,7 +1495,7 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
     glTranslatef(static_cast<GLfloat>(mLeft), static_cast<GLfloat>(-mTop), 0.0f);
 
     // Render command lists
-    for (int n = 0; n < draw_data->CmdListsCount; n++)
+    for (int n = 0; n < cmdListsCount; n++)
     {
         const ImDrawList* cmd_list = draw_data->CmdLists[n];
         const ImDrawVert* vtx_buffer = cmd_list->VtxBuffer.Data;
@@ -1257,9 +1535,8 @@ ImgWindow::RenderImGui(ImDrawData *draw_data)
                 boxelsToNative(bLeft, bTop, nLeft, nTop);
                 boxelsToNative(bRight, bBottom, nRight, nBottom);
                 glScissor(nLeft, nBottom, nRight-nLeft, nTop-nBottom);
-                glDrawElements(GL_TRIANGLES, (GLsizei)pcmd->ElemCount, sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, idx_buffer);
+                glDrawElements(GL_TRIANGLES, (GLsizei)pcmd->ElemCount, sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, idx_buffer + pcmd->IdxOffset);
             }
-            idx_buffer += pcmd->ElemCount;
         }
     }
 
@@ -1347,11 +1624,16 @@ ImgWindow::updateImgui()
         XPLMGetMouseLocation(&mouseX, &mouseY);
 #endif
 
-        const bool isWindowInFront = IsWindowInFront();
+        const bool isAppForeground = IsHostAppForeground();
+        const bool isWindowInFront = (isAppForeground || bAllowBackgroundHover) && IsWindowInFront();
         const bool isMouseInside = isWindowInFront && (mouseX >= mLeft && mouseX <= mRight &&
                                                        mouseY >= mBottom && mouseY <= mTop);
 
         const bool isInsideContent = isMouseInside && !IsInSelfResizeBorder(mouseX, mouseY);
+
+        if (!isAppForeground && bUseImgCursors) {
+            io.MouseDrawCursor = false;
+        }
 
         if (!isInsideContent) {
             if (bUseImgCursors) {
@@ -1364,42 +1646,42 @@ ImgWindow::updateImgui()
         }
     }
 
-    // Sync modifier key state with physical hardware state every frame.
+    // Sync modifier key state with physical hardware state every frame via the unified
+    // ImgWindow::GetModifierKeys() proxy (XPLM 440 XPLMGetModifierKeys() on XP 12.4.4+ across
+    // macOS/Windows/Linux, with transparent OS fallback on older X-Plane builds).
     // In X-Plane SDK, handleKeyFunc is only called when a virtual key is pressed or released,
     // NEVER when a modifier key (Shift, Ctrl, Alt, Command) is pressed or released alone.
-    // Syncing with OS hardware state prevents "sticky Shift" / "sticky Ctrl" from corrupting
-    // mouse clicks into text edit fields (e.g. accidental range selection via Shift+Click).
+    // Syncing with live state prevents "sticky Shift" / "sticky Ctrl" from corrupting mouse
+    // clicks into text edit fields and enables modifier-aware wheel/drag interactions.
+    bool hasLiveMods = false;
+    const XPLMKeyFlags liveMods = ImgWindow::GetModifierKeys(&hasLiveMods);
+    if (hasLiveMods) {
+        const bool realShift = (liveMods & xplm_ShiftFlag)     != 0;
+        const bool realAlt   = (liveMods & xplm_OptionAltFlag) != 0;
+        const bool realCtrl  = (liveMods & xplm_ControlFlag)   != 0;
 #if defined(__APPLE__) || defined(__MACH__)
-    CGEventFlags modFlags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
-    bool realShift = (modFlags & kCGEventFlagMaskShift) != 0;
-    bool realAlt   = (modFlags & kCGEventFlagMaskAlternate) != 0;
-    bool realCtrl  = (modFlags & kCGEventFlagMaskControl) != 0;
-    bool realSuper = (modFlags & kCGEventFlagMaskCommand) != 0;
-
+        // Preserve macOS mapping: Command/Control -> Super (ConfigMacOSXBehaviors), KeyCtrl = false
 #ifdef IMGUI_V190_REFACTOR
-    io.AddKeyEvent(ImGuiMod_Shift, realShift);
-    io.AddKeyEvent(ImGuiMod_Alt,   realAlt);
-    io.AddKeyEvent(ImGuiMod_Super, realSuper || realCtrl);
-    io.AddKeyEvent(ImGuiMod_Ctrl,  false);
+        io.AddKeyEvent(ImGuiMod_Shift, realShift);
+        io.AddKeyEvent(ImGuiMod_Alt,   realAlt);
+        io.AddKeyEvent(ImGuiMod_Super, realCtrl);
+        io.AddKeyEvent(ImGuiMod_Ctrl,  false);
 #endif
-    io.KeyShift = realShift;
-    io.KeyAlt   = realAlt;
-    io.KeySuper = realSuper || realCtrl;
-    io.KeyCtrl  = false;
-#elif defined(_WIN32)
-    bool realShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    bool realCtrl  = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    bool realAlt   = (GetKeyState(VK_MENU) & 0x8000) != 0;
-
+        io.KeyShift = realShift;
+        io.KeyAlt   = realAlt;
+        io.KeySuper = realCtrl;
+        io.KeyCtrl  = false;
+#else
 #ifdef IMGUI_V190_REFACTOR
-    io.AddKeyEvent(ImGuiMod_Shift, realShift);
-    io.AddKeyEvent(ImGuiMod_Ctrl,  realCtrl);
-    io.AddKeyEvent(ImGuiMod_Alt,   realAlt);
+        io.AddKeyEvent(ImGuiMod_Shift, realShift);
+        io.AddKeyEvent(ImGuiMod_Ctrl,  realCtrl);
+        io.AddKeyEvent(ImGuiMod_Alt,   realAlt);
 #endif
-    io.KeyShift = realShift;
-    io.KeyCtrl  = realCtrl;
-    io.KeyAlt   = realAlt;
+        io.KeyShift = realShift;
+        io.KeyCtrl  = realCtrl;
+        io.KeyAlt   = realAlt;
 #endif
+    }
 
 #ifdef IMGUI_V192_REFACTOR
     // Just-in-time build & GPU upload (both for shared sFontAtlas and per-window fallback io.Fonts):
@@ -1423,10 +1705,10 @@ ImgWindow::updateImgui()
             int width = 0, height = 0;
             io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
             if (pixels && width > 0 && height > 0) {
-                std::vector<unsigned char> lin_pixels(pixels, pixels + (width * height * 4));
+                std::vector<unsigned char> lin_pixels(pixels, pixels + (static_cast<size_t>(width) * static_cast<size_t>(height) * 4));
                 // Force RGB to pure white (255) so the texture acts strictly as a pure opacity mask:
                 for (int i = 0; i < width * height; i++) {
-                    unsigned char* p = &lin_pixels[i * 4];
+                    unsigned char* p = &lin_pixels[static_cast<size_t>(i) * 4];
                     p[0] = 255;
                     p[1] = 255;
                     p[2] = 255;
@@ -1903,6 +2185,23 @@ ImgWindow::HandleCursorFuncCB(
 
     ImGui::SetCurrentContext(thisWindow->mImGuiContext);
     ImGuiIO& io = ImGui::GetIO();
+
+    // When X-Plane itself is unfocused in the background, another OS application owns
+    // the hardware cursor (so xplm_CursorHidden has no effect on the OS pointer).
+    // Always suppress ImGui's software cursor when unfocused to prevent double cursors;
+    // also invalidate hover coordinates unless the window opted in via SetAllowBackgroundHover(true).
+    const bool isAppForeground = IsHostAppForeground();
+    if (!isAppForeground && !thisWindow->bAllowBackgroundHover) {
+        if (thisWindow->bUseImgCursors) {
+            io.MouseDrawCursor = false;
+        }
+#ifdef IMGUI_V190_REFACTOR
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+#endif
+        io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
+        return xplm_CursorDefault;
+    }
+
     float outX, outY;
     thisWindow->translateToImguiSpace(x, y, outX, outY);
 
@@ -1937,8 +2236,9 @@ ImgWindow::HandleCursorFuncCB(
 #endif
     io.MousePos = ImVec2(outX, outY);
 
-    if (!thisWindow->bUseImgCursors) {
-        // Defer to XPLM's default hardware cursor if dynamic ImGui cursors are not enabled:
+    if (!thisWindow->bUseImgCursors || !isAppForeground) {
+        // Defer to XPLM's default hardware cursor when dynamic ImGui cursors are disabled
+        // or when X-Plane is unfocused in the background (preventing double cursors):
         io.MouseDrawCursor = false;
         return xplm_CursorDefault;
     }

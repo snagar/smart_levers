@@ -1,12 +1,12 @@
 # Markdown Extension
 
-The **Markdown** extension provides rich CommonMark and GitHub Flavored Markdown parsing and rendering for Dear ImGui as part of the **ImGee** UI toolkit (based on `enkisoftware/imgui_markdown` and heavily enhanced for modern desktop and cockpit user interfaces).
+The **Markdown** extension provides rich CommonMark and GitHub Flavored Markdown parsing and rendering for Dear ImGui as part of the **ImGee** UI toolkit (based on `enkisoftware/imgui_markdown` and heavily enhanced for modern desktop, studio, and simulation user interfaces).
 
 It allows you to embed rich text formatting, headers, links, lists, and custom interactive widgets directly into your ImGui windows, settings panels, and stationary tooltips.
 
 > **Author / Maintainer:** Steven L. Goldberg ([@slgoldberg](https://github.com/slgoldberg))  
 > **Original Upstream:** Juliette Foucaut ([@juliettef](https://github.com/juliettef)) & Doug Binks ([@dougbinks](https://github.com/dougbinks)) -- Repository: [enkisoftware/imgui_markdown](https://github.com/enkisoftware/imgui_markdown)  
-> **License:** BSD 3-Clause (Extension Wrapper; see [ImgWindow LICENSE](../../../README.md#licensing-note)) & zlib (Upstream Parser)
+> **License:** BSD 3-Clause (Extension Wrapper; see [LICENSE](../../LICENSE)) & zlib (Upstream Parser)
 
 ---
 
@@ -20,7 +20,7 @@ The Markdown system is structured as a clean two-layer architecture:
    * Our fork incorporates crucial low-level fixes for CommonMark punctuation lookahead and bullet list token isolation.
 
 2. **ImGee Extension Wrapper (`imgui_markdown_ext.h`):**
-   * High-level, ergonomic C++ layer designed for modern Dear ImGui applications and X-Plane cockpit plugins.
+   * High-level, ergonomic C++ layer designed for modern Dear ImGui desktop applications, studio tools, and simulation plugins.
    * Encapsulates all functionality inside the second-level `ImGui::Markdown::` namespace, with `ImGui::MD::` provided as an official, zero-overhead namespace alias (`namespace ImGui { namespace MD = Markdown; }`).
    * Eliminates the upstream symbol collision: Upstream's raw C-style function `ImGui::Markdown(text, len, config)` has been moved to `ImGui::Markdown::Render(...)` (and `ImGui::MD::Render(...)`). This prevents beginners from accidentally invoking the raw unconfigured parser and frees `ImGui::Markdown` to be a clean, first-class C++ namespace.
    * Introduces an XML/HTML-style inline tag pre-processor (`<tag>`, `<color>`, `<backdrop>`, `<badge>`, `<btn>`) with custom tag callback registration via `ImGui::Markdown::RegisterTag`.
@@ -83,6 +83,15 @@ The Markdown system is structured as a clean two-layer architecture:
 * **Centering Layout Primitives (`<center>` and `-> text <-`):**
   * Effortlessly center briefing headers, warnings, and status lines via HTML-style `<center>text</center>` (or `<centre>`) tags or ASCII block-level markers (`-> Centered Text <-` and `= Centered Text =`).
   * Dynamically pre-measures line advance width across headers, bold/italics, pills, and badges to ensure true horizontal optical centering.
+* **Native Blockquotes & GFM Callout Cards (`> ...` and `> [!NOTE]` .. `[!CAUTION]`):**
+  * Fence-aware preprocessing (including quoted code fences inside callouts/blockquotes) and built-in `<blockquote>` + `<callout>` / `<alert>` / `<notice>` tag rendering for standard `> ...` blockquotes (including nested `> > ...` quotes) and all five GFM alert variants (`NOTE` / `INFO`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), supporting both multi-line and same-line alert bodies.
+  * Uses zero-font procedural vector icons (`imgui_icons.h`, with an automatic minimal `ImDrawList` fallback when `IMGEE_DISABLE_WIDGETS` / `IMGEE_DISABLE_ICONS` is active) and a zero-`ImDrawListSplitter` underlay pass so callouts and blockquotes can freely contain fenced code blocks, interactive Markdown tables, and nested quotes.
+  * Explicit host `ImGui::RegisterMarkdownTag("callout", ...)` registrations cleanly override the built-in default when custom card chrome is desired.
+* **Markdown Images, Text-Wrapping Floats, Captions, & In-Context Lightbox:**
+  * Supports percentage sizing (`=68%`, `width=68%`), horizontal block alignment (`left`, `center` / `centered` / `centre`, `right`, `align=center`), true text-wrapping floats (`float=left` / `float-left` / `wrap=left`, `float=right` / `float-right` / `wrap=right`, optional `gap=` / `margin=` spacing, explicit `<clear/>` / `<br clear="all"/>` / `<!-- clear -->` clearing, and responsive narrow-viewport fallback), zoom-proportional scaling for natural/pixel images (with `nozoom` / `scale=fixed` opt-out for strict 1:1 pixel assets), centered figure captions (`caption`, `caption="Custom **Markdown** caption"`, `nocaption`, `mdConfig.showImageCaptions`), and an opt-in same-context click-to-enlarge lightbox overlay (`lightbox` / `zoom` / `expand`, `nolightbox`, `mdConfig.enableImageLightbox`) clamped strictly to the host window bounds with zero OS windows.
+  * When `MarkdownConfig::baseDir` is configured (for example pointing at a plugin's `docs/` folder), relative image lookups automatically check `baseDir/<url>` as well as `baseDir/images/<url>`, `baseDir/images/<file>`, `baseDir/../<url>`, `baseDir/../images/<url>`, and `baseDir/../images/<file>` (when `<url>` contains no `..` traversal segments).
+* **Two-Layer Zoomable Viewport (`imgui_zoomable_viewport.h`):**
+  * Provides `ImGui::ZoomableViewportState` + `ImGui::BeginZoomedViewport(...)` / `ImGui::EndZoomedViewport()` + `ImGui::ZoomViewportControls(...)` so document viewers keep header, toolbar, and footer chrome at crisp `1.0x` while zooming inner scrollable Markdown content smoothly across `[0.50x .. 2.50x]`.
 * **Dynamic Font Scaling:**
   * Uses `ImGui::GetFontScale()` to cleanly honor parent window text zoom and high-DPI display scales.
 * **Custom Tag Registration:**
@@ -96,8 +105,8 @@ The Markdown system is structured as a clean two-layer architecture:
 
 ### 1. Include the Header
 ```cpp
-#include "ImgWindow/contrib/imgee.h"
-// (Or standalone: #include "ImGee/imgee.h", or a-la-carte: "ImGee/extensions/Markdown/imgui_markdown_ext.h")
+#include "imgee.h"
+// (Or a-la-carte: #include "extensions/Markdown/imgui_markdown_ext.h", or via ImgWindow: #include "ImgWindow/contrib/imgee.h")
 ```
 
 > [!IMPORTANT]
@@ -112,10 +121,10 @@ The Markdown system is structured as a clean two-layer architecture:
 
 You are responsible for loading your own fonts into your `ImgFontAtlas` during plugin startup (e.g., in `InitializeImGui()`). There is no runtime font synthesization in Dear ImGui -- if you want Markdown to render distinct headers, bold text, or italics, you must load those fonts into your atlas.
 
-As demonstrated in [`sample-code/InitializeImGui.cpp`](../../../../sample-code/InitializeImGui.cpp), each sequential, non-merged font added increments an index in `ImGui::GetIO().Fonts->Fonts[i]`. We recommend defining macro aliases for these slots:
+Each sequential, non-merged font added to `ImGui::GetIO().Fonts` increments an index in `ImGui::GetIO().Fonts->Fonts[i]`. Defining named slot macros (or registering roles via `ImGui::SetFontRole`) keeps configuration clean:
 
 ```cpp
-// Example font slot definitions (from sample-code/InitializeImGui.cpp):
+// Example 9-slot font definitions:
 #define IM_FONT_SLOT(i)       ImGui::GetIO().Fonts->Fonts[i]
 #define IM_NORMAL_FONT        IM_FONT_SLOT(0) // Regular base font (14px)
 #define IMG_TITLE_FONT        IM_FONT_SLOT(1) // Large header font
@@ -209,19 +218,31 @@ For clean namespace symmetry with `ImGui::TimedTooltip::Config`, the configurati
 | :--- | :--- | :--- | :--- |
 | `boldFont` | `ImFont*` | `nullptr` | **[Semantic]** Font used for bold emphasis (`**bold**` / `__bold__`). (Falls back to `headingFormats[3].font`.) |
 | `italicFont` | `ImFont*` | `nullptr` | **[Semantic]** Font used for true italics (`*italic*` / `_italic_`). (Falls back to `ImGuiCol_TextDisabled` if null.) |
+| `boldItalicFont` | `ImFont*` | `nullptr` | **[Semantic]** Font used for combined bold-italic (`***text***`). (Falls back to `boldFont` or `italicFont`.) |
 | `monoFont` | `ImFont*` | `nullptr` | **[Semantic]** Font used for monospace code spans (`` `code` ``) and `<mono>` / `<code>` tags. (Falls back to ambient font if null.) |
+| `regularFont` | `ImFont*` | `nullptr` | **[Semantic]** Base body font used by `<regular>` / `<sans>` tags. (Falls back to ambient font if null.) |
+| `captionFont` | `ImFont*` | `nullptr` | **[Semantic]** Optional font override for image and lightbox captions (defaults to `ImFontRole::Small` or `0.875x` scale). |
 | `h1Font` | `ImFont*` | `nullptr` | **[Semantic]** Font used for H1 headers (`# Header`). (Falls back to `headingFormats[0].font`.) |
 | `h2Font` | `ImFont*` | `nullptr` | **[Semantic]** Font used for H2 headers (`## Header`). (Falls back to `headingFormats[1].font`.) |
 | `h3Font` | `ImFont*` | `nullptr` | **[Semantic]** Font used for H3 headers (`### Header`). (Falls back to `headingFormats[2].font`.) |
 | `bulletSpacing` | `float` | `0.0f` (`4.0f` active) | Horizontal gap in pixels between the bullet circle glyph and the following text. |
+| `wrapWidth` | `float` | `0.0f` | `0.0f` = wrap at `GetContentRegionAvail().x`; `> 0.0f` = explicit wrap width; `< 0.0f` = no auto-wrap (single line per `\n`). |
+| `underlineWithUnderscores` | `bool` | `false` | When true, `__text__` renders as underline instead of bold. |
+| `tableFlags` | `ImGuiTableFlags` | `0` | Optional table flags override (`0` = default GFM styling: Borders, RowBg, SizingStretchProp, NoSavedSettings). |
+| `tableStateCallback` | `MarkdownTableStateCallback*` | `nullptr` | Optional notification callback invoked when a user sorts or resizes a GFM table. |
+| `tableTooltipCallback` | `MarkdownTableTooltipCallback*` | `nullptr` | Optional delayed-tooltip sink for interactive table controls and lightbox hints (silent if `nullptr` without `TimedTooltip`). |
 | `codeBlockCallback` | `MarkdownCodeBlockCallback*` | `nullptr` | Optional host callback to customize syntax coloring, lexing, and custom token layout for fenced code blocks. |
 | `codeBlockDescriptionCallback` | `const char* (*)(const char*, size_t, void*)` | `nullptr` | Optional host callback returning tooltip documentation for custom or recognized code block languages. |
 | `setClipboardTextFn` | `void (*)(const char*, void*)` | `nullptr` | Optional host callback to forward code block copies directly to OS-level system clipboards (e.g. macOS NSPasteboard). |
 | `showCodeCopyButton` | `bool` | `true` | When true, renders an interactive one-click `[Copy]` button in the code block header bar. |
+| `enableTableTooltips` | `bool` | `true` | Emits delayed `TimedTooltip` hints for sortable table headers, column dividers, and width grips (silent when `TimedTooltip` is omitted). |
+| `baseDir` | `const char*` | `nullptr` | Optional base directory for resolving relative Markdown image paths (including automatic `images/`, `../`, and `../images/` fallbacks when the URL contains no `..` segments). |
+| `showImageCaptions` | `bool` | `false` | When true, renders `[alt]` text as a centered figure caption beneath images by default (unless `nocaption` is set on an image). |
+| `enableImageLightbox` | `bool` | `false` | When true, clicking rendered images opens an in-context zoom lightbox overlay clamped to the host window bounds by default (unless `nolightbox` or `useLinkCallback` applies). |
 | `tabSize` | `int` | `4` | Column-aligned tabstop expansion width for `\t` characters in code blocks. |
 | `headingFormats` | `HeadingFormat[4]` | `{}` | Upstream array fallback for H1 (`[0]`), H2 (`[1]`), H3 (`[2]`), and Bold (`[3]`). |
 | `linkCallback` | `LinkCallback` | `nullptr` | Upstream hook invoked when the user clicks a markdown `[link](url)`. |
-| `tooltipCallback` | `TooltipCallback` | `nullptr` | Upstream hook invoked when hovering a link with tooltip description. |
+| `tooltipCallback` | `TooltipCallback` | `nullptr` | Upstream hook invoked when hovering a link or image. The built-in `defaultMarkdownTooltipCallback` prefers image `alt` text (falling back to `link` when empty) and routes through `TimedTooltip` (strictly silent when `TimedTooltip` is omitted). |
 | `imageCallback` | `ImageCallback` | `nullptr` | Upstream hook invoked to render inline markdown `![alt](url)` images. |
 | `formatCallback` | `FormatCallback` | `defaultMarkdownFormatCallback` | Low-level upstream hook invoked when entering/exiting format blocks (headers, lists, bold, italic, code). |
 
@@ -271,12 +292,14 @@ void Initialize() {
 ```
 ````
 
+![Fenced Code Containers: Shaded blocks with language chips, animated Raw/Preview toggle, and 1-click clipboard copy](../../docs/images/fig_code_blocks.png)
+
 * **Features:**
   * **Automatic Monospace Typography:** Uses `mdConfig.monoFont` (or ambient monospace font) line-by-line without word-wrapping or accidental markup parsing.
   * **Responsive Width Clamping & Soft-Wrapping:** Dynamically hugs content lines while clamping maximum container width to available window space (`avail_width`). Wrapped continuation lines flow naturally without horizontal overflow.
   * **CommonMark 4.5 Indentation Stripping:** When code blocks are nested inside list items or indented sections, leading indentation matching the opening fence is automatically stripped from code content, preventing code from being pushed awkwardly to the right.
   * **Indented Closing Fences:** Supports closing fences indented by >= 4 spaces or tabs without swallowing subsequent markdown.
-  * **Language Badge (Steve TextLink):** Renders the language identifier on the left of the header bar. Formats recognized by built-in highlighters (`lua`, `cpp`, `markdown`, `plaintext`) or host callbacks are color-branded (Lua blue, C++ cobalt, Markdown teal, Plain text slate, Custom purple); unrecognized languages are styled in muted neutral charcoal. Hovering triggers `ImGuiMouseCursor_Hand`; clicking toggles an informative persistent tooltip (e.g. `"C++ format (Syntax highlighted)"`).
+  * **Language Badge:** Renders the language identifier on the left of the header bar. Formats recognized by built-in highlighters (`lua`, `cpp`, `python`/`py`/`python3`, `markdown`, `plaintext`) or host callbacks are color-branded (Lua blue, C++ cobalt, Python blue/yellow, Markdown teal, Plain text slate, Custom purple); unrecognized languages are styled in muted neutral charcoal. Hovering triggers `ImGuiMouseCursor_Hand`; clicking toggles an informative persistent tooltip (e.g. `"C++ format (Syntax highlighted)"`, `"Python format (Syntax highlighted)"`).
   * **Animated Raw / Preview Toggle:** For `markdown` or `md` containers, renders an animated sliding toggle switch (`Raw [===O] Preview`) with smooth thumb easing, mouse-wheel scrub support, and live re-entrant formatting (including nested child code blocks). In scrollable viewports, mouse-wheel auto-defeat prevents accidental toggles while navigating long documents.
   * **One-Click Vector Clipboard Copy:** Integrated procedural vector copy button on the far right with a transient 1.5s `Copied!` visual feedback state, `ImGuiMouseCursor_Hand` hover cursor, and optional host `setClipboardTextFn` forwarding. Scoped via `ImGuiStorage` to ensure multiple code blocks in the same window maintain their feedback independently without cross-talk.
   * **Tabstop Expansion:** Universal 4-character column-aligned tabstop expansion (`tabSize = 4`).
@@ -295,6 +318,30 @@ Section 2 text.
 * Renders a clean divider using `ImGui::Separator()`.
 * Automatically balances spacing so dividers preceding or following headings do not create excessive empty vertical voids or stacked separators.
 
+#### 5b. Native Blockquotes (`> ...`) and GFM Callout Cards (`> [!NOTE]` .. `[!CAUTION]`)
+Standard CommonMark blockquotes and GitHub-Flavored Markdown alerts render automatically without any setup or icon fonts:
+
+```markdown
+> Standard blockquote with **inline** formatting.
+> > Nested second-level quote.
+
+> [!NOTE]
+> Multi-line advisory body with `code` or tables.
+
+> [!WARNING] Same-line inline alert body right after the bracket.
+
+<callout type="caution" title="VNE Exceedance">
+Explicit tag form with custom header title (aliases: `<alert>`, `<notice>`, and `<blockquote>`).
+</callout>
+```
+
+![GFM Alert Callout Cards: All five callout variants with procedural vector icons and tinted underlays](../../docs/images/fig_callout_cards.png)
+
+* **Supported GFM Variants (case-insensitive):** `[!NOTE]` (alias `[!INFO]`), `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]`.
+* **Fence & Indented-Code Safe:** `> ...` lines inside ```` ``` ```` / `~~~` fenced blocks or 4-space indented code blocks remain literal code.
+* **Arbitrary Nesting:** Uses a splitter-free `ImDrawList` underlay pass, allowing callouts and blockquotes to contain fenced code blocks, interactive GFM tables, and nested `> >` blockquotes to any depth.
+* **Host Override Precedence:** Calling `ImGui::RegisterMarkdownTag("callout", myHandler)` overrides the built-in handler while still benefiting from `> [!TYPE]` preprocessing.
+
 #### 6. Interactive CommonMark Tables (Sorting, Resizing & Bi-Directional Persistence)
 Standard CommonMark pipe tables render as full-featured, interactive Dear ImGui tables:
 
@@ -308,6 +355,8 @@ Standard CommonMark pipe tables render as full-featured, interactive Dear ImGui 
 <!-- table-state: width=329 cols=51,72,94,75 sort="Waypoint" asc -->
 ```
 
+![Interactive GFM Tables: Tristate column sorting, drag-resizable dividers, and inline status badges](../../docs/images/fig_gfm_tables.png)
+
 * **Features:**
   * **CommonMark Syntax & Cell Alignment:** Parses headers, separator row, and data rows with cell text alignments (`:---` left, `:---:` center, `---:` right).
   * **Rich Cell Content:** Cells support full inline Markdown formatting (bold, italic, code spans, `<pill>`, `<badge>`, etc.).
@@ -316,14 +365,19 @@ Standard CommonMark pipe tables render as full-featured, interactive Dear ImGui 
   * **Rightmost Width Grip Handle:** An interactive grab-handle on the rightmost edge of the table allows stretching or contracting the overall table width up to 5x available window space.
   * **Horizontal Scroll Protection:** If the containing window has `ImGuiWindowFlags_HorizontalScrollbar`, tables retain their natural readable widths without being squished when the host window is narrow.
   * **Double-Click A/B Toggle Memory:** Double-clicking the right border grip toggles back and forth between the baseline preset dimensions and the user's customized geometry (`cols=` and `width=`), preserving custom column widths across multi-cycle toggling.
+  * **Context-Aware Delayed Tooltips (`v1.3.0` Metadata Overrides):** When `TimedTooltip` is compiled in (in any include order), sortable headers announce the next step in the tristate cycle (`"Sort table by **<col>** (A to Z)"` -> `"Sort **<col>** in descending order (Z to A)"` -> `"Clear sort on **<col>** (restore default order)"`), while column dividers and the right-edge border grip explain drag-to-resize and double-click auto-fit / A-B toggle actions. Controlled globally via `mdConfig.enableTableTooltips = true` and `mdConfig.tableTooltipCallback`, or per-table via `<!-- table-preset: ... -->` directives: `tooltips=off` / `headers-only`, `sort-tooltips=off`, `header-tooltips=off`, `resize-tooltips=off`, `grip-tooltip="..."` / `off`, `col-tooltips="First tip | Second tip | off"`, and 0-based `tip0="..."` / `col0-tooltip="..."` (with `\n`, `\"`, `\'`, `\\` escape decoding inside quotes, working on both sortable and non-sortable static tables). If `TimedTooltip` is omitted and `tableTooltipCallback` is null, table controls remain strictly silent (never falling back to instant-pop `ImGui::SetTooltip`).
 
 ##### Two-Tier Markdown Directives
 Table configuration is persisted directly inside the Markdown text via invisible HTML comment chasers docked immediately beneath the table:
 
 1. **Author Baseline Preset (`<!-- table-preset: ... -->` or `<!-- table: default ... -->`):**
-   * Placed by document authors to define reference geometry and default sort order:
+   * Placed by document authors to define reference geometry, default sort order, and granular tooltip overrides:
      ```markdown
      <!-- table-preset: width=450 sort="Waypoint" asc -->
+     <!-- table-preset: tooltips=off -->
+     <!-- table-preset: tooltips=headers-only tip0="**Waypoint**\nICAO fix identifier" tip2=off -->
+     <!-- table-preset: sort-tooltips=off resize-tooltips=off col-tooltips="Metric | Live Value" -->
+     <!-- table-preset: grip-tooltip="Drag to resize\nDouble-click to restore baseline" -->
      ```
 2. **Active User State (`<!-- table-state: ... -->` or `<!-- table: user ... -->`):**
    * Generated automatically when a user modifies column widths, total width, or sort column/direction:
@@ -350,22 +404,24 @@ mdConfig.userData = &myMarkdownString;
 ```
 
 #### 7. Built-in Image Services (Tiers 1, 2 & 3)
-Images in Markdown (`![alt text](url)`) are resolved automatically via ImGee's built-in 3-tier image service (`ImGui::MarkdownImageService`), bridging seamlessly to `ImgWindow` when present and requiring zero boilerplate callbacks:
+Images in Markdown (`![alt text](url)`) are resolved automatically via ImGee's built-in 3-tier image service (`ImGui::MarkdownImageService`), backed by `ImGee::HostBackend` / `ImGui::SetNamedTextureResolver` in standalone Dear ImGui apps (and bridging automatically to `ImgWindow` whenever `ImgWindow.h` is present):
 
 1. **Tier 1: In-Memory Named Textures (`texture://name` or `name`):**
-   * Pre-register memory textures (cockpit gauges, avionics icons, branding):
+   * Register a named texture resolver once at startup (standalone via `ImGui::SetNamedTextureResolver(...)` or `ImGee::HostBackend::ResolveNamedTexture`, or automatically via `ImgWindow::RegisterNamedTexture(...)` when hosted in `ImgWindow`):
      ```cpp
-     ImgWindow::RegisterNamedTexture("acme_logo", myTexId, ImVec2(64, 64));
+     ImGui::SetNamedTextureResolver([](const char* name, ImVec2* outSize) -> ImTextureID {
+         return MyTextureRegistry_Find(name, outSize);
+     });
      ```
    * Markdown references like `![Logo](texture://acme_logo)` or `![Logo](acme_logo)` resolve instantly with zero disk I/O.
 2. **Tier 2: Local Disk Images:**
    * Referenced via relative or absolute paths: `![Airplane](imgui_demo.jpg)` or `![Diagram](./Resources/diagram.png)`.
-   * Automatically searched relative to the active working directory, the X-Plane system root, and the calling plugin's directory (including `/Resources`, `/images`, and `/notes`).
-   * Decoded safely via ImGee's isolated internal `stb_image` wrapper (forcing 4-channel RGBA8 for Metal/Vulkan hardware safety with zero host symbol collisions), uploaded via `ImgWindow::CreateTexture()`, and cached in VRAM with negative caching to prevent disk thrashing.
+   * Automatically searched relative to `mdConfig.baseDir`, `ImGee::HostBackend::ResolveAssetPath`, the active working directory, and (when hosted in X-Plane/`ImgWindow`) the system root and calling plugin directory (including `/Resources`, `/images`, and `/notes`).
+   * Decoded safely via ImGee's isolated internal `stb_image` wrapper (forcing 4-channel RGBA8 for Metal/Vulkan hardware safety with zero host symbol collisions), uploaded via `ImGee::HostBackend::CreateTextureRGBA8` (or `ImgWindow::CreateTexture()` when bridged), and cached in VRAM with negative caching to prevent disk thrashing.
 3. **Tier 3: Asynchronous Remote Web Images (`http://`, `https://`):**
    * Referenced directly via web URLs: `![Badge](https://img.shields.io/badge/X--Plane-12.00+-blue.png)`.
-   * **Zero-Stall Sim Loop:** Network downloads and CPU image decompression run completely off-thread in the background, keeping the simulation loop running smoothly at 60+ FPS.
-   * **Main-Thread GPU Upload:** Decoded pixel buffers are handed off to the main render thread and uploaded via `ImgWindow::CreateTexture()` without blocking frame rendering.
+   * **Zero-Stall Sim Loop:** Network downloads and CPU image decompression run completely off-thread in the background, keeping the render loop running smoothly at 60+ FPS.
+   * **Main-Thread GPU Upload:** Decoded pixel buffers are handed off to the main render thread and uploaded via `ImGee::HostBackend::CreateTextureRGBA8` (or `ImgWindow::CreateTexture()` when bridged) without blocking frame rendering.
    * **Transient Loading State:** While in flight, the renderer displays a subtle disabled indicator (`( Loading https://... )`) which seamlessly converts to the rendered image once ready.
    * **Zero External Dependencies:** Dynamically resolves system `libcurl` on macOS/Linux and native `WinINet` on Windows without requiring any downstream plugins to modify their linker flags or `CMakeLists.txt`.
    * **Custom Fetch Overrides:** Host plugins with dedicated HTTP managers can register a custom downloader via `ImGui::MarkdownImageService::SetRemoteFetchCallback(...)`.
@@ -439,8 +495,6 @@ ImGui::SetNextWindowSize(requiredSize);
 
 ---
 
----
-
 ## Markdown Styling Tags (`<tag=param>` / `<tag param>`)
 
 The extension includes a built-in pre-processor that allows you to embed rich, inline styling tags and interactive widgets directly within Markdown text without breaking standard Markdown formatting rules:
@@ -503,7 +557,7 @@ The following tags are pre-registered and active by default:
 | :--- | :--- | :--- | :--- |
 | **`color` / `col`** | `<color=COLOR>text</color>`<br>`<color COLOR [bold] [italic] [mono]>text</color>` | Named colors (`red`, `green`, `blue`, `yellow`, `orange`, `purple`, `violet`, `cyan`, `magenta`, `white`, `black`, `gray`, `gold`, `dark`, `light`) or hex (`#RRGGBB`, `#RRGGBBAA`, `0xRRGGBB`, `0xRRGGBBAA`). Optional flags: `bold`, `italic`, `mono`. | Renders `text` in the specified color and font style. |
 | **`backdrop` / `bg` / `highlight`** | `<backdrop=COLOR>text</backdrop>`<br>`<backdrop COLOR [bold] [italic] [mono]>text</backdrop>` | Accepts any named color or hex code. Optional attribute flags: `bold`, `italic`, `mono`. | Renders a rounded background rectangle ("pill") optically centered behind the text bounding box. Backdrops auto-contrast text color against dark backgrounds and never split awkwardly across lines. |
-| **`badge` / `pill` / `tag`** | `<badge=VARIANT>text</badge>`<br>`<pill COLOR [bold] [italic] [mono]>text</pill>`<br>`<pill bg=BG fg=FG>text</pill>` | Semantic variants (`danger`, `warning`, `success`, `info`), named colors, or custom hex color. Supports explicit dual-color attributes (`bg=COLOR fg=COLOR`, `color=COLOR text=COLOR`). Optional flags: `bold`, `italic`, `mono`. | Delegates directly to `ImGui::Badge` / `ImGui::Pill` standalone C++ widgets. Renders sleek rounded badges with auto-contrasting text. |
+| **`badge` / `pill` / `tag`** | `<badge=VARIANT>text</badge>`<br>`<pill COLOR [bold] [italic] [mono]>text</pill>`<br>`<pill bg=BG fg=FG>text</pill>` | Semantic variants (`danger` / `error` / `critical`, `warning` / `warn`, `success` / `ok`, `info`), named colors, or custom hex color. Supports explicit dual-color attributes (`bg=COLOR fg=COLOR`, `color=COLOR text=COLOR`). Optional flags: `bold`, `italic`, `mono`. | Delegates directly to `ImGui::Badge` / `ImGui::Pill` standalone C++ widgets. Renders sleek rounded badges with auto-contrasting text. |
 | **`kbd` / `key` / `kdb`** | `<kbd>Key</kbd>`<br>`<key>Ctrl+C</key>` | Keyboard key or shortcut label (`kdb` is a built-in typo alias). | Delegates directly to `ImGui::Kbd`. Renders a 3D tactile keyboard keycap with bottom bevel/shadow. |
 | **`u` / `ins`** | `<u>text</u>`<br>`<ins>text</ins>` | Optional color attribute (`<u #FFCC00>`). | Renders text with a pixel-aligned underline rule along the baseline. |
 | **`s` / `del` / `strike`** | `<s>text</s>`<br>`<del>text</del>`<br>`<strike>text</strike>` | Optional color attribute (`<s red>`). | Renders text with a pixel-aligned strikethrough rule across the vertical midline. |
@@ -613,6 +667,67 @@ ImGui::MD::RegisterTag("notice", [](const std::string& text) {
 
 ---
 
+### 6. Markdown Images, Figure Captions, Lightbox, & Two-Layer Zoomable Viewports
+
+#### 6.1 Image Sizing, Horizontal Alignment, & Zoom Scaling
+Both inline angle-bracket modifiers (`![Alt](<diagram.png =68% center>)`), Pandoc-style curly attribute blocks (`![Alt](diagram.png){width=68% align=center}`), and HTML `<img src="diagram.png" width="68%" align="center" />` tags support unified layout modifiers:
+* **Width & Height:** `=68%`, `=320x200`, `width=68%`, `width=320`, `height=200`. Percentage widths are always resolved against the full pre-offset line width before horizontal centering or right-alignment is applied, so `=68% center` renders at `0.68 * full_avail_w` centered cleanly at `+0.16 * full_avail_w`.
+* **Horizontal Alignment:** `left`, `center` / `centered` / `centre`, `right`, or `align=left|center|right`. Wrapping an image inside `<center>![Alt](<diagram.png =68%>)</center>` also measures the rendered image width directly.
+* **Content Zoom Scaling (`nozoom` / `scale=fixed` opt-out):** Natural and pixel-sized images scale proportionally with active window/font zoom (`SetWindowFontScale` / `BeginZoomedViewport`), clamped to available width while preserving aspect ratio. Add `nozoom` or `scale=fixed` for strict `1:1` pixel assets.
+* **`baseDir` Documentation Layouts:** When `mdConfig.baseDir` points at a documentation folder (e.g. `plugin/docs`), relative image URLs without `..` traversal segments automatically check `baseDir/<url>`, `baseDir/images/<file>`, `baseDir/../<url>`, and `baseDir/../images/<file>` before falling through to `ImGee::HostBackend::ResolveAssetPath` and working-directory paths.
+
+#### 6.2 Optional Visible Figure Captions & Interactive Same-Context Lightbox
+* **Figure Captions:** Add `caption` / `figcaption` to display the `[alt]` text centered beneath `[img_x .. img_x + img_w]`, `caption="Figure 1: **Signal** Routing"` for custom inline-Markdown captions, or `nocaption` to suppress captions on an individual image when `mdConfig.showImageCaptions = true`.
+* **Same-Context Lightbox Overlay with Zoom & Pan:** Add `lightbox` (or `zoom` / `expand`, with `nolightbox` opt-out and `mdConfig.enableImageLightbox` global default) to enable click-to-enlarge thumbnails with a `Hand` cursor affordance and delayed instructional tooltip. Clicking opens a dimmed, aspect-fit overlay inside the **same `ImGuiContext` and clamped strictly to the host window's bounds** (zero secondary OS windows):
+  * **Top-Right Hover Zoom Strip:** Hovering inside the lightbox (or whenever zoomed away from `100%`) reveals a sleek dark-glass pill strip (`[-]  [100%]  [+]  [↺]`) docked immediately to the left of `[X]` for `25%` stepping (`50%..400%`) and 1-click A/B reset/restore.
+  * **Wheel Zoom, Drag-to-Pan, & Backdrop-Only Dismiss:** Roll the mouse wheel over the enlarged image to zoom smoothly (`10%` per notch), click-and-drag (`ResizeAll` cursor) to pan zoomed artwork clipped cleanly inside the image frame, or stationary-click the image to toggle `100% <-> 200%` zoom. Only backdrop clicks outside the image/controls, `[X]`, or `Esc` (when routed by the host) close the lightbox.
+
+```markdown
+![Figure 1: **AFDS** Mode Panel](<afds_panel.png =68% center caption lightbox>)
+![Strict 1:1 Annunciator](annunciator.png){width=120 height=40 nozoom align=right caption="Master **Warning** Lamp"}
+```
+
+#### 6.3 Text-Wrapping Image Floats (`float=left` / `float=right` & HTML `<img align="...">`)
+Add `float=left` (aliases `float-left`, `wrap=left`) or `float=right` (aliases `float-right`, `wrap=right`) in inline URL modifiers, `{...}` attribute blocks, or standard GitHub/HTML `<img src="..." align="right|left" width="380" alt="..."/>` tags so subsequent paragraphs, headings, and lists flow cleanly alongside the figure and automatically expand back out to the full container width mid-paragraph once text clears the bottom of the floated figure:
+* **3-Way `<img align="left|right">` Parity:** In HTML `<img src=...>` tags, `align="left"` and `align="right"` automatically enable text-wrapping floats (matching GitHub.com and HTML4 layout rules) unless explicitly overridden with `nofloat` / `float=none`. Standard Markdown `![Alt](<url align=right>)` retains non-floating block alignment unless `float=right` is specified.
+* **Custom Float Margins:** Optional `gap=16` / `margin=16` (or `gap=16x8` / `hgap=16` / `vgap=8`) overrides the default scaled horizontal (`~12px`) and bottom (`~6px`) breathing room around the floated figure.
+* **Explicit & Automatic Clearing:** Use `<clear/>`, `<clear />`, `<br clear="all"/>`, or `<!-- clear -->` (plus optional `left` / `right` targets such as `<clear=left/>` or `<!-- clear: right -->`) to advance below active floats on demand. Horizontal rules (`---`), GFM tables, and fenced code blocks automatically clear active floats, and each `Markdown::Render` scope (including `<callout>` / `<blockquote>` cards and `MD::CalcMarkdownSize`) automatically clears its own floats before returning so tall floated figures never overlap subsequent widgets.
+* **Responsive Narrow-Viewport Fallback:** Percentage widths (`=35%`) resolve against the full container width before placing the float. If the remaining text column beside the float would be narrower than a readable minimum (`~90px * scale`), the image automatically degrades to a standard non-floated block figure.
+
+```markdown
+<!-- Works identically across GitHub.com, ImGui::DocumentViewer, and PDF manuals: -->
+<img src="images/overhead_bus.png" align="right" width="380" alt="Bus Tie Panel"/>
+
+Primary electrical buses automatically isolate faulted generators while preserving essential avionics power...
+
+<br clear="all"/>
+```
+
+![Text-Wrapping Image Floats & Figure Captions: Mid-paragraph reflow around a floated schematic with lightbox affordance](../../docs/images/fig_markdown_floats_captions.png)
+
+#### 6.4 Two-Layer Chrome (`1.0x`) + Zoomed Content (`Nx`) Viewport Helper
+When building in-app manuals or reference viewers, `ImGui::ZoomableViewportState` and `ImGui::BeginZoomedViewport` / `ImGui::EndZoomedViewport` (`extensions/Viewport/imgui_zoomable_viewport.h`, included automatically by `imgee.h` and `imgui_markdown_ext.h`) keep window toolbars and footers at crisp `1.0x` while zooming the scrollable inner document body across `[0.50x .. 2.50x]`:
+
+```cpp
+static ImGui::ZoomableViewportState s_DocZoom;
+
+// Fixed 1.0x header & [-][100%][+] toolbar:
+ImGui::TextUnformatted("User Manual");
+ImGui::SameLine();
+ImGui::ZoomViewportControls(s_DocZoom);
+
+// Scrollable Nx-zoomed Markdown body (always pair BeginZoomedViewport / EndZoomedViewport):
+if (ImGui::BeginZoomedViewport("##ManualBody", s_DocZoom, ImVec2(0.0f, -24.0f))) {
+    ImGui::MD::TextWrapped(manualMarkdown, &mdConfig);
+}
+ImGui::EndZoomedViewport();
+
+// Fixed 1.0x footer:
+ImGui::TextDisabled("Click images to enlarge");
+```
+
+---
+
 ## API Summary
 
 ```cpp
@@ -701,7 +816,7 @@ bool ImGui::DelayedTooltipMD(const std::string& markdown_text, float wrap_width 
 * **Rich Markdown Text on Button Faces:**
   Labels with `**bold**`, `_italic_`, `<col red>Warning</col>`, or `<code>mono</code>` render the native ImGui button frame with the multi-formatted Markdown text centered inside.
 * **Vector Icon Button Faces:**
-  If the button label includes an icon tag (`<icon caret-up />`), an emoji shortcode (`:undo: Reset`), raw Unicode (`▲##up`), or Steven's raw-fallback link macro (`#[^](ICON_CARET_UP)`), it renders the procedural vector icon directly on the button face.
+  If the button label includes an icon tag (`<icon caret-up />`), an emoji shortcode (`:undo: Reset`), raw Unicode (`▲##up`), or a raw-fallback link macro (`#[^](ICON_CARET_UP)`), it renders the procedural vector icon directly on the button face.
   * **Pure icon buttons** (e.g. `Button("<icon caret-up />##up")`) default to square geometry matching `ImGui::GetFrameHeight()`.
   * **Icon + Text buttons** (e.g. `Button(":gear: Settings")` or `Button("<icon undo color=#ff5555 /> Revert")`) auto-size to fit both the icon and text with standard inner item spacing.
   * **No font dependencies:** Never displays missing-glyph diamond boxes (`?`).
@@ -747,98 +862,23 @@ Below is a complete real-world example illustrating how the **Markdown** and **T
 
 To appreciate what the extensions handle behind the scenes, consider what is required to build a mixed-format settings card with highlight backdrops, colored status pills, bullet lists with hanging indents, and a stationary clamped tooltip:
 
-#### The Hard Way: Vanilla Dear ImGui (Without Extensions)
+#### Without Extensions (Manual `ImDrawList` & Hover State)
+In stock Dear ImGui, mixing an inline highlight capsule, hanging bullet indents, and a dwell-delayed clamped tooltip requires manual `CalcTextSizeA` coordinate math, custom `AddRectFilled` draw-list calls (which break across line wraps), manual `Indent()`/`Unindent()` bookkeeping, and per-widget hover frame counters:
+
 ```cpp
-// -----------------------------------------------------------------------------
-// VANILLA IMGUI: ~70+ lines of low-level boilerplate, manual geometry math,
-// and state storage just for a single header, backdrop pill, and timed tooltip!
-// -----------------------------------------------------------------------------
-void RenderSettingsPanelVanilla()
-{
-    ImGui::Begin("Plugin Settings & Reference");
+ImGui::PushFont(IMG_TITLE_FONT);
+ImGui::TextUnformatted("Welcome to Avionics Manager");
+ImGui::PopFont();
+ImGui::Separator();
 
-    // 1. Header: Manual font push, separator, and manual pop
-    ImGui::PushFont(IMG_TITLE_FONT);
-    ImGui::TextUnformatted("Welcome to Avionics Manager");
-    ImGui::PopFont();
-    ImGui::Separator();
-
-    // 2. Mixed Bold Text + Background Highlight Pill:
-    // In vanilla ImGui, you cannot wrap text across lines if you embed custom drawn rectangles.
-    // You have to manually calculate draw list coordinates, text sizes, and padding:
-    ImGui::TextUnformatted("Configure your autopilot, navigation modes, and ");
-    ImGui::SameLine(0.0f, 0.0f);
-    
-    ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImVec2 text_sz = IM_BOLD_FONT->CalcTextSizeA(IM_BOLD_FONT->FontSize, FLT_MAX, 0.0f, "expert features");
-    ImVec2 p1 = ImVec2(p0.x + text_sz.x + 8.0f, p0.y + text_sz.y + 2.0f);
-    
-    // Draw background pill manually:
-    ImGui::GetWindowDrawList()->AddRectFilled(p0, p1, IM_COL32(255, 230, 60, 255), 4.0f);
-    
-    // Position text inside pill and draw in dark contrast color:
-    ImGui::SetCursorScreenPos(ImVec2(p0.x + 4.0f, p0.y + 1.0f));
-    ImGui::PushFont(IM_BOLD_FONT);
-    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(20, 20, 20, 255));
-    ImGui::TextUnformatted("expert features");
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    
-    // Resume following text:
-    ImGui::SetCursorScreenPos(ImVec2(p1.x, p0.y));
-    ImGui::TextUnformatted(" below.");
-
-    ImGui::Spacing();
-
-    // 3. Bullet List:
-    // Vanilla ImGui::BulletText does NOT support hanging indents when text wraps.
-    // Continuation lines wrap directly beneath the bullet circle instead of indenting cleanly.
-    // Fixing this requires manual ImGui::Indent() / ImGui::Unindent() bookkeeping.
-    ImGui::Bullet();
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::TextWrapped("autopilot: Controls automated flight guidance (LNAV, VNAV, FLCH).");
-
-    ImGui::Spacing();
-
-    // 4. Reset Button with Stationary Clamped Tooltip:
-    // Vanilla ImGui::SetTooltip moves with the mouse, has no hover delay, and lacks screen clamping.
-    // Building a stationary tooltip with a 1-second delay and viewport boundary clamping requires
-    // querying frame counters, ImGuiStorage, and calculating display boundary math:
-    ImGui::Button("Reset to Defaults");
-    
-    static int s_HoverFrames = 0;
-    if (ImGui::IsItemHovered()) {
-        s_HoverFrames++;
-        if (s_HoverFrames > 60) { // ~1.0 second delay
-            ImVec2 mousePos = ImGui::GetIO().MousePos;
-            ImVec2 dispSize = ImGui::GetIO().DisplaySize;
-            ImVec2 tipSize(260.0f, 80.0f); // Guessed height!
-            
-            // Manual screen boundary clamping:
-            ImVec2 tipPos = ImVec2(mousePos.x, mousePos.y + 20.0f);
-            if (tipPos.y + tipSize.y > dispSize.y) tipPos.y = mousePos.y - tipSize.y - 10.0f;
-            if (tipPos.x + tipSize.x > dispSize.x) tipPos.x = dispSize.x - tipSize.x - 10.0f;
-            
-            ImGui::SetNextWindowPos(tipPos);
-            ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(255, 242, 153, 255));
-            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 255));
-            if (ImGui::BeginTooltip()) {
-                ImGui::TextUnformatted("Restores all settings to factory defaults.");
-                ImGui::EndTooltip();
-            }
-            ImGui::PopStyleColor(2);
-        }
-    } else {
-        s_HoverFrames = 0;
-    }
-
-    ImGui::End();
-}
+// Manual capsule coordinates (cannot soft-wrap across lines) + manual frame-count tooltip:
+ImVec2 p0 = ImGui::GetCursorScreenPos();
+ImVec2 sz = IM_BOLD_FONT->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, "expert features");
+ImGui::GetWindowDrawList()->AddRectFilled(p0, ImVec2(p0.x + sz.x + 8, p0.y + sz.y + 2), IM_COL32(255, 230, 60, 255), 4.0f);
+// ... plus manual SetCursorScreenPos, Indent/Unindent, and 25 lines of hover-frame + screen-clamp math
 ```
 
----
-
-#### The Clean Way: With ImGee (`MD` + `TimedTooltip`)
+#### With ImGee (`MD` + `TimedTooltip`)
 ```cpp
 // -----------------------------------------------------------------------------
 // WITH IMGEE: Clean, declarative, expressive code.

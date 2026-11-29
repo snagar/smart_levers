@@ -1,6 +1,6 @@
 // smart_levers - step 3, Mappings: what each lever drives, on which engines
 //
-// Left: the profile's levers (pick one, add, remove). Right: the picked lever - its name, the
+// Left: the profile's levers (pick one; adding, renaming and detaching are on step 2). Right: the picked lever - its name, the
 // hardware settings (Reversed, dead zone, the live position), and one row per kind with an on/off
 // switch, the engine badges (click one to add or remove it), the target and Invert. This build
 // drives the throttles (X-Plane's standard datarefs); reverse, prop and mixture come later.
@@ -32,7 +32,6 @@ private:
     void ui_save_bar_cai(profile::Profile& p, int engines);
 
     PageContext& mCtx;
-    bool         mConfirmRemove = false;
     char         mName[64] = {};
     std::string  mNameFor;          // the lever id mName belongs to
 };

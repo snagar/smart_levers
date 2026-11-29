@@ -114,6 +114,19 @@ void TestProfiles_cai(const std::filesystem::path& folder)
     Lever& c = p.AddLever_cai("Lever C", 26);
     Check_cai(c.id == "L3", "ids: never reused after a delete");
 
+    // Detach keeps everything; the axis can be given back; a detached lever drives nothing.
+    Profile d = Concorde_cai();
+    d.DetachLever_cai("L1");
+    Check_cai(d.levers[0].axis == -1 && d.levers[0].mappings.size() == 2 && d.events[0].enabled, "detach: mappings and events kept");
+    Check_cai(d.AttachedLevers_cai() == 1 && d.LeverOnAxis_cai(24) == nullptr, "detach: axis 24 is free");
+    std::vector<float> axes(30, 0.75f);
+    const sl::levers::EngineOutputs out = sl::levers::Compute_cai(d, Kind::Throttle, axes, 4);
+    Check_cai(!out.mapped[0] && out.mapped[2], "detach: a detached lever drives nothing");
+    d.FindLever_cai("L1")->axis = 27;
+    Check_cai(d.LeverOnAxis_cai(27) && d.LeverOnAxis_cai(27)->id == "L1", "detach: another axis given back");
+    Check_cai(d.LeverNameTaken_cai("lever a") && !d.LeverNameTaken_cai("Lever A", "L1") && !d.LeverNameTaken_cai("Lever Z"),
+              "names: taken, any case, except itself");
+
     const Profile original = Concorde_cai();
     const std::string text = ProfileStore::ToJson_cai(original);
     Check_cai(text.find("\"_warning\"") < text.find("\"format\""), "json: the warning comes first");
@@ -160,8 +173,11 @@ void TestProfiles_cai(const std::filesystem::path& folder)
 void TestSettings_cai()
 {
     sl::settings::Settings s;
-    s.window.width = 700;
-    s.window.height = 400;
+    s.window.width[0] = 700;
+    s.window.height[0] = 400;
+    s.window.sizeStep = 1;
+    s.window.width[1] = 780;
+    s.window.height[1] = 460;
     s.activeProfile = "concorde_2_levers.json";
     s.paused = true;
     s.logLevel = 1;
@@ -169,13 +185,27 @@ void TestSettings_cai()
     Check_cai(text.rfind("; Smart Levers settings", 0) == 0 && text.find("WARNING") != std::string::npos, "ini: warning header");
     sl::settings::Settings back;
     back.FromText_cai(text);
-    Check_cai(back.window.width == 700 && back.window.height == 400 && back.activeProfile == s.activeProfile && back.paused &&
+    Check_cai(back.window.width[0] == 700 && back.window.height[0] == 400 && back.activeProfile == s.activeProfile && back.paused &&
                   back.logLevel == 1,
               "ini: read back");
+    Check_cai(back.window.sizeStep == 1 && back.window.Width_cai() == 780 && back.window.Height_cai() == 460,
+              "ini: the larger size and its own window size");
     sl::settings::Settings tiny;
     tiny.FromText_cai("[window]\nwidth=10\nheight=99999\n");
-    Check_cai(tiny.window.width == sl::info::kWindowMinWidth && tiny.window.height == sl::info::kWindowMaxHeight,
+    Check_cai(tiny.window.width[0] == sl::info::kWindowMinWidth && tiny.window.height[0] == sl::info::kWindowMaxHeight,
               "ini: window size kept inside the limits");
+    sl::settings::Settings fresh;
+    Check_cai(fresh.window.Width_cai() == sl::info::kWindowWidth && fresh.window.Height_cai() == sl::info::kWindowHeight,
+              "ini: default size when nothing is saved");
+    fresh.window.sizeStep = 1;
+    Check_cai(fresh.window.Width_cai() == sl::info::WindowWidthFor_cai(1) && sl::info::WindowWidthFor_cai(1) == 724 &&
+                  sl::info::WindowHeightFor_cai(1) == 504,
+              "ini: larger = +12 % (724 x 504)");
+    Check_cai(fresh.window.Remember_cai(800, 520) && !fresh.window.Remember_cai(800, 520) && fresh.window.width[0] == 0,
+              "ini: each size remembers its own window size");
+    sl::settings::Settings unknown;
+    unknown.FromText_cai("[window]\nsize=largest\n");
+    Check_cai(unknown.window.sizeStep == 0, "ini: a size not offered yet is ignored");
 }
 
 // Prints mirrored log lines (warnings) unless --quiet.

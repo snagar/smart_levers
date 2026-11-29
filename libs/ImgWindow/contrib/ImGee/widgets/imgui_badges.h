@@ -12,7 +12,10 @@
 
 #pragma once
 
-#if !defined(CONTRIB_DISABLE_BADGES) && \
+#if !defined(IMGEE_DISABLE_WIDGETS) && \
+    !defined(IMGEE_DISABLE_BADGES) && \
+    !defined(IMGEE_DISABLE_BADGE) && \
+    !defined(CONTRIB_DISABLE_BADGES) && \
     !defined(CONTRIB_DISABLE_BADGE) && \
     !defined(IMGUI_CONTRIB_DISABLE_BADGES) && \
     !defined(IMGUI_CONTRIB_DISABLE_BADGE) && \
@@ -24,10 +27,19 @@
 #define IMGUI_BADGES_H
 #define IMGUI_EXTRA_BADGES_H
 
+#if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#endif
+
 #include "imgui.h"
 #if defined(__has_include)
     #if __has_include("imgui_internal.h")
         #include "imgui_internal.h"
+    #elif __has_include(<imgui_internal.h>)
+        #include <imgui_internal.h>
     #endif
 #else
     #include "imgui_internal.h"
@@ -36,7 +48,179 @@
 #include <algorithm>
 #include <cmath>
 
-#if !defined(CONTRIB_DISABLE_ICONS) && !defined(IMGUI_CONTRIB_DISABLE_ICONS)
+#ifndef IMGEE_GET_ITEM_ID_COMPAT_DEFINED
+#define IMGEE_GET_ITEM_ID_COMPAT_DEFINED
+namespace ImGui {
+namespace Detail {
+    inline ImGuiID GetLastItemIDCompat() {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM < 18300)
+        return (GImGui && GImGui->CurrentWindow) ? GImGui->CurrentWindow->DC.LastItemId : 0;
+#else
+        return GetItemID();
+#endif
+    }
+} // namespace Detail
+} // namespace ImGui
+#endif // IMGEE_GET_ITEM_ID_COMPAT_DEFINED
+
+#ifndef IMGUI_LINK_CLICK_RESULT_DEFINED
+#define IMGUI_LINK_CLICK_RESULT_DEFINED
+namespace ImGui {
+namespace Detail {
+    struct LinkClickToggleState {
+        ImGuiContext* context                 = nullptr;
+        int           frame_count             = -1;
+        ImGuiID       item_id                 = 0;
+        ImVec2        item_min                = ImVec2(-1.0f, -1.0f);
+        bool          toggle_mode             = false;
+        bool          click_consumed          = false;
+        bool          is_menu_item            = false;
+        bool          menu_item_selected      = false;
+        ImGuiContext* menu_active_context     = nullptr;
+        int           menu_active_frame       = -1;
+        bool          wheel_latched           = false;
+        ImGuiContext* wheel_latch_context     = nullptr;
+        int           wheel_latch_alive_frame = -1;
+        ImVec2        wheel_latch_mouse_pos   = ImVec2(-1.0f, -1.0f);
+    };
+
+    inline LinkClickToggleState& GetLinkClickToggleState() {
+        static LinkClickToggleState s_State;
+        return s_State;
+    }
+
+    inline void RegisterItemTooltipToggle(bool is_toggle_eligible = true) {
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        ImGuiContext* cur_ctx = GetCurrentContext();
+        int cur_frame = GetFrameCount();
+        ImGuiID cur_id = GetLastItemIDCompat();
+        ImVec2 cur_min = GetItemRectMin();
+        bool same_item = (st.context == cur_ctx) && (st.frame_count == cur_frame) &&
+                         ((cur_id != 0 && st.item_id == cur_id) ||
+                          (cur_id == 0 && st.item_id == 0 && st.item_min.x == cur_min.x && st.item_min.y == cur_min.y));
+        if (!same_item) {
+            st.context            = cur_ctx;
+            st.frame_count        = cur_frame;
+            st.item_id            = cur_id;
+            st.item_min           = cur_min;
+            st.click_consumed     = false;
+            st.is_menu_item       = false;
+            st.menu_item_selected = false;
+        }
+        if (IsItemClicked()) {
+            st.wheel_latched = false;
+        }
+        st.toggle_mode = st.click_consumed ? false : is_toggle_eligible;
+    }
+
+    inline void RegisterMenuItemSelection(bool is_selected, bool is_clicked = false, bool is_toggle_eligible = false) {
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        ImGuiContext* cur_ctx = GetCurrentContext();
+        int cur_frame = GetFrameCount();
+        st.context             = cur_ctx;
+        st.frame_count         = cur_frame;
+        st.item_id             = GetLastItemIDCompat();
+        st.item_min            = GetItemRectMin();
+        st.click_consumed      = false;
+        st.toggle_mode         = is_toggle_eligible;
+        st.is_menu_item        = true;
+        st.menu_item_selected  = is_selected;
+        st.menu_active_context = cur_ctx;
+        st.menu_active_frame   = cur_frame;
+        if (is_clicked) {
+            st.wheel_latched = false;
+        }
+    }
+
+    inline bool KeepWheelLatchAlive(bool wheel_stepped) {
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        ImGuiContext* cur_ctx = GetCurrentContext();
+        int cur_frame = GetFrameCount();
+        ImVec2 mouse_pos = GetIO().MousePos;
+        if (wheel_stepped) {
+            st.wheel_latched           = true;
+            st.wheel_latch_context     = cur_ctx;
+            st.wheel_latch_alive_frame = cur_frame;
+            st.wheel_latch_mouse_pos   = mouse_pos;
+            return false;
+        } else if (st.wheel_latched && st.wheel_latch_context == cur_ctx) {
+            float dx = mouse_pos.x - st.wheel_latch_mouse_pos.x;
+            float dy = mouse_pos.y - st.wheel_latch_mouse_pos.y;
+            if (dx > 6.0f || dx < -6.0f || dy > 6.0f || dy < -6.0f) {
+                st.wheel_latched = false;
+                return true;
+            } else {
+                st.wheel_latch_alive_frame = cur_frame;
+            }
+        }
+        return false;
+    }
+
+    inline bool ResolveItemTooltipHover(ImGuiID raw_item_id, bool raw_hovered) {
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        ImGuiContext* cur_ctx = GetCurrentContext();
+        int cur_frame = GetFrameCount();
+        if (!st.wheel_latched || st.wheel_latch_context != cur_ctx) {
+            return raw_hovered;
+        }
+        ImVec2 mouse_pos = GetIO().MousePos;
+        float dx = mouse_pos.x - st.wheel_latch_mouse_pos.x;
+        float dy = mouse_pos.y - st.wheel_latch_mouse_pos.y;
+        bool menu_still_open = (st.menu_active_context == cur_ctx) && (cur_frame - st.menu_active_frame <= 1);
+        if ((!menu_still_open && cur_frame - st.wheel_latch_alive_frame > 2) ||
+            dx > 6.0f || dx < -6.0f || dy > 6.0f || dy < -6.0f) {
+            st.wheel_latched = false;
+            return raw_hovered;
+        }
+        if (menu_still_open) {
+            ImVec2 cur_min = GetItemRectMin();
+            bool same_item = (st.context == cur_ctx) && (st.frame_count == cur_frame) &&
+                             ((raw_item_id != 0 && st.item_id == raw_item_id) ||
+                              (raw_item_id == 0 && st.item_id == 0 && st.item_min.x == cur_min.x && st.item_min.y == cur_min.y));
+            if (same_item && st.is_menu_item) {
+                return st.menu_item_selected;
+            }
+            return false;
+        }
+        return raw_hovered;
+    }
+
+    inline void MarkLastItemClickConsumed() {
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        if (st.context == GetCurrentContext() && st.frame_count == GetFrameCount()) {
+            st.click_consumed = true;
+            st.toggle_mode    = false;
+        }
+    }
+
+    inline bool ShouldToggleTooltipOnClick(ImGuiID raw_item_id, bool is_item_active) {
+        (void)is_item_active;
+        LinkClickToggleState& st = GetLinkClickToggleState();
+        ImVec2 cur_min = GetItemRectMin();
+        if (st.context == GetCurrentContext() && st.frame_count == GetFrameCount()) {
+            if ((raw_item_id != 0 && st.item_id == raw_item_id) ||
+                (raw_item_id == 0 && st.item_id == 0 && st.item_min.x == cur_min.x && st.item_min.y == cur_min.y)) {
+                return st.toggle_mode;
+            }
+        }
+        return false;
+    }
+} // namespace Detail
+
+    struct LinkClickResult {
+        bool clicked;
+
+        constexpr LinkClickResult(bool is_clicked = false) noexcept : clicked(is_clicked) {}
+
+        operator bool() const noexcept {
+            Detail::MarkLastItemClickConsumed();
+            return clicked;
+        }
+    };
+} // namespace ImGui
+#endif // IMGUI_LINK_CLICK_RESULT_DEFINED
+
+#if !defined(IMGEE_DISABLE_ICONS) && !defined(CONTRIB_DISABLE_ICONS) && !defined(IMGUI_CONTRIB_DISABLE_ICONS)
 #if defined(IMGUI_ICONS_H)
     #define CONTRIB_BADGES_HAS_ICONS 1
 #elif defined(__has_include)
@@ -195,6 +379,7 @@ namespace ImGui {
         ItemSize(ImVec2(total_w, content_h), 0.0f);
         const ImGuiID id = window->GetID(has_text ? text : (has_vec_icon ? vec_icon_name.c_str() : (has_tex_icon ? (const void*)icon : "##badge")));
         if (!ItemAdd(bb, id)) return;
+        Detail::RegisterItemTooltipToggle(true);
 
         const float default_rounding = is_pill ? (total_h * 0.5f) : ImMax(3.0f * scale, GetStyle().FrameRounding);
         const float rounding = (custom_rounding >= 900.0f) ? (total_h * 0.5f) : ((custom_rounding >= 0.0f) ? custom_rounding : default_rounding);
@@ -357,10 +542,23 @@ namespace ImGui {
         ItemSize(ImVec2(total_w, text_size.y), 0.0f);
         const ImGuiID id = window->GetID(key_label);
         if (!ItemAdd(bb, id)) return;
+        Detail::RegisterItemTooltipToggle(true);
 
-        ImU32 bg_col = GetColorU32(ImVec4(0.18f, 0.18f, 0.22f, 1.0f));
-        ImU32 border_col = GetColorU32(ImVec4(0.40f, 0.40f, 0.45f, 0.8f));
-        ImU32 bottom_shadow = GetColorU32(ImVec4(0.10f, 0.10f, 0.12f, 1.0f));
+        const ImVec4 win_bg = GetStyle().Colors[ImGuiCol_WindowBg];
+        const bool light_theme = (win_bg.x * 0.299f + win_bg.y * 0.587f + win_bg.z * 0.114f) > 0.55f;
+
+        ImU32 bg_col, border_col, bottom_shadow, text_col_u32;
+        if (light_theme) {
+            bg_col = GetColorU32(ImVec4(0.92f, 0.93f, 0.95f, 1.0f));
+            border_col = GetColorU32(ImVec4(0.72f, 0.76f, 0.82f, 0.9f));
+            bottom_shadow = GetColorU32(ImVec4(0.62f, 0.66f, 0.72f, 1.0f));
+            text_col_u32 = GetColorU32(ImVec4(0.12f, 0.15f, 0.19f, 1.0f));
+        } else {
+            bg_col = GetColorU32(ImVec4(0.18f, 0.18f, 0.22f, 1.0f));
+            border_col = GetColorU32(ImVec4(0.40f, 0.40f, 0.45f, 0.8f));
+            bottom_shadow = GetColorU32(ImVec4(0.10f, 0.10f, 0.12f, 1.0f));
+            text_col_u32 = GetColorU32(ImVec4(0.92f, 0.94f, 0.96f, 1.0f));
+        }
 
         const float rounding = 3.5f * scale;
         ImDrawList* dl = GetWindowDrawList();
@@ -376,11 +574,11 @@ namespace ImGui {
 
 #if defined(CONTRIB_BADGES_HAS_ICONS)
         if (is_icon) {
-            DrawVectorIcon(dl, text_pos, text_size.x, GetColorU32(GetStyle().Colors[ImGuiCol_Text]), icon_name.c_str());
+            DrawVectorIcon(dl, text_pos, text_size.x, text_col_u32, icon_name.c_str());
         } else
 #endif
         {
-            dl->AddText(text_pos, GetColorU32(GetStyle().Colors[ImGuiCol_Text]), key_label, text_end);
+            dl->AddText(text_pos, text_col_u32, key_label, text_end);
         }
     }
 
@@ -398,6 +596,11 @@ namespace ImGui {
     inline IMGUI_API void KeyCap(const char* key_label) { Kbd(key_label); }
 
 } // namespace ImGui
+
+#if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+#endif
 
 #endif // IMGUI_BADGES_H
 #endif // Collision guards

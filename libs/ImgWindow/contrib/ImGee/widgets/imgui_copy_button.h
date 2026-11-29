@@ -19,7 +19,10 @@
 
 #pragma once
 
-#if !defined(CONTRIB_DISABLE_COPY_BUTTON) && \
+#if !defined(IMGEE_DISABLE_WIDGETS) && \
+    !defined(IMGEE_DISABLE_COPY_BUTTON) && \
+    !defined(IMGEE_DISABLE_COPY_BUTTONS) && \
+    !defined(CONTRIB_DISABLE_COPY_BUTTON) && \
     !defined(CONTRIB_DISABLE_COPY_BUTTONS) && \
     !defined(IMGUI_CONTRIB_DISABLE_COPY_BUTTON) && \
     !defined(IMGUI_CONTRIB_DISABLE_COPY_BUTTONS) && \
@@ -29,6 +32,13 @@
     !defined(IMGUI_DISABLE_COPY_BUTTONS)
 #ifndef IMGUI_COPY_BUTTON_H
 #define IMGUI_COPY_BUTTON_H
+
+#if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#endif
 
 #include "imgui.h"
 #include <string>
@@ -44,34 +54,66 @@
   #endif
 #endif
 
-#if !defined(IMGUI_TOOLTIP_EXT_H) && defined(__has_include)
-#if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
-#include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
-#endif
+#if !defined(IMGUI_TOOLTIP_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && \
+    !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    defined(__has_include)
+    #if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
+        #include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
+    #elif __has_include("imgui_tooltip_ext.h")
+        #include "imgui_tooltip_ext.h"
+    #endif
 #endif
 
-#if !defined(IMGUI_MARKDOWN_EXT_H) && defined(__has_include)
-#if __has_include("../extensions/Markdown/imgui_markdown_ext.h")
-#include "../extensions/Markdown/imgui_markdown_ext.h"
-#endif
+#if !defined(IMGUI_MARKDOWN_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_MARKDOWN) && \
+    !defined(CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_CONTRIB_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_MARKDOWN) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_MARKDOWN) && \
+    defined(__has_include)
+    #if __has_include("../extensions/Markdown/imgui_markdown_ext.h")
+        #include "../extensions/Markdown/imgui_markdown_ext.h"
+    #elif __has_include("imgui_markdown_ext.h")
+        #include "imgui_markdown_ext.h"
+    #endif
 #endif
 
 namespace ImGui {
 
     namespace Detail {
-        inline void AttachCopyButtonTooltip(const char* text, bool is_hovered)
+        inline void AttachCopyButtonTooltip(const char* text, bool is_hovered, bool is_default = true)
         {
             if (!text || text[0] == '\0') return;
 #if defined(IMGUI_MARKDOWN_EXT_H) && defined(IMGUI_TOOLTIP_EXT_H)
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(is_default);
             (void)is_hovered;
             TimedTooltip::TextMD("%s", text);
 #elif defined(IMGUI_TOOLTIP_EXT_H)
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(is_default);
             (void)is_hovered;
             TimedTooltip::Text("%s", text);
 #else
-            if (is_hovered) {
-                SetTooltip("%s", text);
-            }
+            // Strict silent fallback when TimedTooltip is disabled (UX Manifesto Tenet VI)
+            (void)is_hovered;
+            (void)is_default;
 #endif
         }
     } // namespace Detail
@@ -80,7 +122,8 @@ namespace ImGui {
                                        const char* text_to_copy, 
                                        float duration = 1.5f, 
                                        const ImVec2& size = ImVec2(0, 0), 
-                                       bool* p_is_copied = nullptr)
+                                       bool* p_is_copied = nullptr,
+                                       const char* tooltip = nullptr)
     {
         ImGuiWindow* window = GetCurrentWindow();
         if (window->SkipItems)
@@ -154,10 +197,20 @@ namespace ImGui {
         if (hovered)
         {
             SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+        if (tooltip == nullptr)
+        {
             const char* tip_text = is_recently_copied
                 ? "**Copied!**\n\nContents copied to clipboard."
                 : "**Copy to Clipboard**\n\nCopy contents to the OS clipboard.";
-            Detail::AttachCopyButtonTooltip(tip_text, hovered);
+            Detail::AttachCopyButtonTooltip(tip_text, hovered, true);
+        }
+        else if (tooltip[0] != '\0')
+        {
+            const char* tip_text = is_recently_copied
+                ? "**Copied!**\n\nContents copied to clipboard."
+                : tooltip;
+            Detail::AttachCopyButtonTooltip(tip_text, hovered, false);
         }
 
         // Render Actionable Button Visuals
@@ -211,12 +264,17 @@ namespace ImGui {
         // Draw Icon:
         if (is_recently_copied)
         {
-            // Checkmark vector icon
-            ImVec2 p1(icon_x, icon_y + 5.5f * scale);
-            ImVec2 p2(icon_x + 3.2f * scale, icon_y + 8.5f * scale);
-            ImVec2 p3(icon_x + 9.0f * scale, icon_y + 1.5f * scale);
-            dl->AddLine(p1, p2, icon_col, 1.5f * scale);
-            dl->AddLine(p2, p3, icon_col, 1.5f * scale);
+            // Checkmark vector icon (zero-bias mitered 3-point polyline)
+            const ImVec2 chk_pts[3] = {
+                ImVec2(icon_x, icon_y + 5.5f * scale),
+                ImVec2(icon_x + 3.2f * scale, icon_y + 8.5f * scale),
+                ImVec2(icon_x + 9.0f * scale, icon_y + 1.5f * scale)
+            };
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
+            dl->AddPolyline(chk_pts, 3, icon_col, 1.5f * scale, 0);
+#else
+            dl->AddPolyline(chk_pts, 3, icon_col, 0, 1.5f * scale);
+#endif
         }
         else
         {
@@ -255,17 +313,19 @@ namespace ImGui {
     IMGUI_API inline bool CopyButton(const char* str_id, 
                                      const char* text_to_copy, 
                                      float duration = 1.5f, 
-                                     const ImVec2& size = ImVec2(0, 0))
+                                     const ImVec2& size = ImVec2(0, 0),
+                                     const char* tooltip = nullptr)
     {
-        return CopyButtonEx(str_id, text_to_copy, duration, size, nullptr);
+        return CopyButtonEx(str_id, text_to_copy, duration, size, nullptr, tooltip);
     }
 
     IMGUI_API inline bool CopyButton(const char* str_id, 
                                      const std::string& text_to_copy, 
                                      float duration = 1.5f, 
-                                     const ImVec2& size = ImVec2(0, 0))
+                                     const ImVec2& size = ImVec2(0, 0),
+                                     const char* tooltip = nullptr)
     {
-        return CopyButtonEx(str_id, text_to_copy.c_str(), duration, size, nullptr);
+        return CopyButtonEx(str_id, text_to_copy.c_str(), duration, size, nullptr, tooltip);
     }
 
     // Chaser Form: Automatically inspects the preceding InputText widget's internal state.
@@ -276,13 +336,14 @@ namespace ImGui {
     IMGUI_API inline bool CopyLastItemButtonEx(const char* str_id, 
                                                float duration = 1.5f, 
                                                const ImVec2& size = ImVec2(0, 0), 
-                                               bool* p_is_copied = nullptr)
+                                               bool* p_is_copied = nullptr,
+                                               const char* tooltip = nullptr)
     {
         const char* text_to_copy = nullptr;
 
 #if defined(IMGUI_CONTRIB_INTERNAL_INCLUDED) || defined(IMGUI_INTERNAL_H)
         ImGuiContext& g = *GImGui;
-#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18500
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18400
         ImGuiID prev_id = g.CurrentWindow ? g.CurrentWindow->DC.LastItemId : 0;
 #else
         ImGuiID prev_id = g.LastItemData.ID;
@@ -308,40 +369,46 @@ namespace ImGui {
         }
 #endif
 
-        return CopyButtonEx(str_id, text_to_copy, duration, size, p_is_copied);
+        return CopyButtonEx(str_id, text_to_copy, duration, size, p_is_copied, tooltip);
     }
 
     IMGUI_API inline bool CopyLastItemButton(const char* str_id, 
                                              float duration = 1.5f, 
-                                             const ImVec2& size = ImVec2(0, 0))
+                                             const ImVec2& size = ImVec2(0, 0),
+                                             const char* tooltip = nullptr)
     {
-        return CopyLastItemButtonEx(str_id, duration, size, nullptr);
+        return CopyLastItemButtonEx(str_id, duration, size, nullptr, tooltip);
     }
 
     // Semantic Intent Aliases
-    IMGUI_API inline bool CopyBufferButtonEx(const char* str_id, const char* text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), bool* p_is_copied = nullptr)
+    IMGUI_API inline bool CopyBufferButtonEx(const char* str_id, const char* text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), bool* p_is_copied = nullptr, const char* tooltip = nullptr)
     {
-        return CopyButtonEx(str_id, text_to_copy, duration, size, p_is_copied);
+        return CopyButtonEx(str_id, text_to_copy, duration, size, p_is_copied, tooltip);
     }
-    IMGUI_API inline bool CopyBufferButton(const char* str_id, const char* text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0))
+    IMGUI_API inline bool CopyBufferButton(const char* str_id, const char* text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), const char* tooltip = nullptr)
     {
-        return CopyButtonEx(str_id, text_to_copy, duration, size, nullptr);
+        return CopyButtonEx(str_id, text_to_copy, duration, size, nullptr, tooltip);
     }
-    IMGUI_API inline bool CopyBufferButton(const char* str_id, const std::string& text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0))
+    IMGUI_API inline bool CopyBufferButton(const char* str_id, const std::string& text_to_copy, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), const char* tooltip = nullptr)
     {
-        return CopyButtonEx(str_id, text_to_copy.c_str(), duration, size, nullptr);
+        return CopyButtonEx(str_id, text_to_copy.c_str(), duration, size, nullptr, tooltip);
     }
 
-    IMGUI_API inline bool CopyTextFieldButtonEx(const char* str_id, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), bool* p_is_copied = nullptr)
+    IMGUI_API inline bool CopyTextFieldButtonEx(const char* str_id, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), bool* p_is_copied = nullptr, const char* tooltip = nullptr)
     {
-        return CopyLastItemButtonEx(str_id, duration, size, p_is_copied);
+        return CopyLastItemButtonEx(str_id, duration, size, p_is_copied, tooltip);
     }
-    IMGUI_API inline bool CopyTextFieldButton(const char* str_id, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0))
+    IMGUI_API inline bool CopyTextFieldButton(const char* str_id, float duration = 1.5f, const ImVec2& size = ImVec2(0, 0), const char* tooltip = nullptr)
     {
-        return CopyLastItemButtonEx(str_id, duration, size, nullptr);
+        return CopyLastItemButtonEx(str_id, duration, size, nullptr, tooltip);
     }
 
 } // namespace ImGui
+
+#if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+#endif
 
 #endif // IMGUI_COPY_BUTTON_H
 #endif // !CONTRIB_DISABLE_COPY_BUTTON

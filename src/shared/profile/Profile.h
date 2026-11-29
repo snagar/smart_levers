@@ -44,7 +44,7 @@ struct Mapping {
 struct Lever {
     std::string          id;                // "L1": never changes, never reused in this profile
     std::string          name;              // what the user calls it
-    int                  axis = -1;         // index in sim/joystick/joystick_axis_values
+    int                  axis = -1;         // index in sim/joystick/joystick_axis_values; -1 = detached (no axis)
     std::string          device;            // not known to X-Plane's datarefs yet: empty
     bool                 reversed = false;  // the hardware reads backwards: for everything it drives
     float                deadZone = 0.02f;  // at each end of the travel (0..0.2)
@@ -86,8 +86,17 @@ struct Profile {
     // The lever with `id`, or nullptr.
     Lever* FindLever_cai(const std::string& id);
     const Lever* FindLever_cai(const std::string& id) const;
-    // Removes the lever with `id`; its events stay, switched off ("lever missing").
+    // Takes the axis away from the lever with `id` (axis -1): it keeps its name, mappings and events,
+    // drives nothing, and a new axis can be given to it later.
+    void DetachLever_cai(const std::string& id);
+    // Deletes the lever with `id` for good; its events stay, switched off ("lever missing").
     void RemoveLever_cai(const std::string& id);
+    // The lever (with an axis) that reads `axis`, or nullptr.
+    const Lever* LeverOnAxis_cai(int axis) const;
+    // True when a lever other than `exceptId` is called `leverName` (any case).
+    bool LeverNameTaken_cai(const std::string& leverName, const std::string& exceptId = {}) const;
+    // The number of levers that have an axis.
+    int AttachedLevers_cai() const;
     // Notes that the profile was used in `aircraft` today (newest first).
     void NoteUsedIn_cai(const std::string& aircraft, const std::string& acf, const std::string& date);
     // True when the profile was used in `acf` before.

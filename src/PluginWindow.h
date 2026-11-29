@@ -11,7 +11,7 @@
 
 #include "PageContext.h"
 #include "about/AboutPopup.h"
-#include "levers/AddLeverPage.h"
+#include "levers/LeversPage.h"
 #include "live/LivePage.h"
 #include "mappings/MappingsPage.h"
 #include "profiles/ProfilesPage.h"
@@ -21,7 +21,8 @@ namespace sl {
 class PluginWindow : public ImgWindow {
 public:
     PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
-                 engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused, int width, int height);
+                 engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused, std::function<void(int)> setSizeStep,
+                 int width, int height);
     ~PluginWindow() override = default;
 
     PluginWindow(const PluginWindow&)            = delete;
@@ -47,7 +48,7 @@ private:
     PageContext         mCtx;
     Page                mPage = Page::Profiles;
     pages::ProfilesPage mProfiles;
-    pages::AddLeverPage mLevers;
+    pages::LeversPage   mLevers;
     pages::MappingsPage mMappings;
     pages::LivePage     mLive;
     pages::AboutPopup   mAbout;

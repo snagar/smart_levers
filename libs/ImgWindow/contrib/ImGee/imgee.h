@@ -1,21 +1,25 @@
 // ============================================================================
-// ImGee: Master Suite Roll-Up Header (contrib/ImGee/imgee.h)
+// ImGee: Master Suite Umbrella Header (imgee.h)
 // ----------------------------------------------------------------------------
 // Author: Steven L. Goldberg (@slgoldberg) and the Rogers
-// License: BSD 3-Clause (see LICENSE / ImgWindow license terms)
+// License: BSD 3-Clause (see LICENSE)
 //
-// Master roll-up header for all ImGee Dear ImGui extensions and immediate-mode
-// flight-deck widgets bundled in contrib/ImGee/.
+// Single-header entry point and unified configuration hub for the ImGee
+// Dear ImGui extensions, immediate-mode UI widgets, and style themes.
 //
-// Why use this header (or top-level "contrib.h")?
-// 1. Guaranteed Dependency Order: Automatically includes TimedTooltip BEFORE
-//    Markdown and Widgets so cross-extension bridges (such as
-//    ImGui::TimedTooltip::TextMD and TimedTooltips on SliderWithReset / ComboWithReset)
-//    activate seamlessly with zero manual header juggling.
-// 2. Easy Customization & Opt-Out: Uncomment any of the IMGEE_DISABLE_* toggles
-//    below (or define them before including this file) to selectively exclude
-//    individual widgets, helpers, or entire subsystems that might collide with
-//    your existing codebase.
+// Architectural Design:
+// 1. 100% Header-Only & Order-Independent: Individual ImGee headers in
+//    extensions/, widgets/, and themes/ are modular and order-independent --
+//    cross-extension bridges (such as ImGui::TimedTooltip::TextMD and rich
+//    widget tooltips) activate automatically regardless of include order, and
+//    fail fast at compile time if an unincluded feature is called directly.
+// 2. One-Line Umbrella Convenience: Including "imgee.h" pulls in the complete
+//    ImGee suite (extensions, widgets, themes, isolated stb_image decoder, and
+//    optional HostBackend / ImgWindow auto-bridge) with zero .cpp files to
+//    add to your build configuration.
+// 3. Unified Opt-Out Hub: Uncomment any IMGEE_DISABLE_* toggle below (or
+//    #define before including imgee.h or any individual header) to exclude
+//    specific subsystems, widgets, or aliases cleanly.
 // ============================================================================
 
 #pragma once
@@ -33,8 +37,8 @@
 // ============================================================================
 // ImGee Version Specifications
 // ============================================================================
-#define IMGEE_VERSION     "1.0.0"
-#define IMGEE_VERSION_NUM 10000
+#define IMGEE_VERSION     "1.5.4"
+#define IMGEE_VERSION_NUM 10504
 
 // ============================================================================
 // Granular Legacy Alias Bridge: CONTRIB_DISABLE_* -> IMGEE_DISABLE_*
@@ -54,6 +58,12 @@
 #endif
 #if defined(CONTRIB_DISABLE_TYPOGRAPHY) && !defined(IMGEE_DISABLE_TYPOGRAPHY)
     #define IMGEE_DISABLE_TYPOGRAPHY
+#endif
+#if defined(CONTRIB_DISABLE_ZOOMABLE_VIEWPORT) && !defined(IMGEE_DISABLE_ZOOMABLE_VIEWPORT)
+    #define IMGEE_DISABLE_ZOOMABLE_VIEWPORT
+#endif
+#if defined(CONTRIB_DISABLE_DOC_VIEWER) && !defined(IMGEE_DISABLE_DOC_VIEWER)
+    #define IMGEE_DISABLE_DOC_VIEWER
 #endif
 #if defined(CONTRIB_DISABLE_TEXT_MD) && !defined(IMGEE_DISABLE_TEXT_MD)
     #define IMGEE_DISABLE_TEXT_MD
@@ -126,25 +136,31 @@
 // #define IMGEE_DISABLE_EXTENSIONS             // Exclude all ImGee extensions
 // #define IMGEE_DISABLE_WIDGETS                // Exclude all ImGee extra widgets
 
-// --- Individual Extensions (contrib/ImGee/extensions/) ---
+// --- Individual Extensions (extensions/) ---
 // #define IMGEE_DISABLE_TIMED_TOOLTIP          // Exclude TimedTooltip extension
 // #define IMGEE_DISABLE_MARKDOWN               // Exclude Markdown extension
 // #define IMGEE_DISABLE_TYPOGRAPHY             // Exclude Typography & StyledText extensions
+// #define IMGEE_DISABLE_ZOOMABLE_VIEWPORT      // Exclude two-layer ZoomableViewport extension
+// #define IMGEE_DISABLE_DOC_VIEWER             // Exclude standalone Markdown DocumentViewer extension
 // #define IMGEE_DISABLE_TEXT_MD                // Exclude all root ImGui::TextMD / TextWrappedMD aliases
 // #define IMGEE_DISABLE_TEXT_WRAPPED_MD        // Exclude ONLY root ImGui::TextWrappedMD (retains TextMD)
 // #define IMGEE_DISABLE_BUTTON_MD              // Exclude all root ImGui::ButtonMD / ButtonMarkdown aliases
 // #define IMGEE_ENABLE_GLOBAL_NAMESPACES       // Publish TimedTooltip:: and Markdown:: to global scope
 
-// --- Widget Collections (contrib/ImGee/widgets/) ---
+// --- Widget Collections (widgets/) ---
 // #define IMGEE_DISABLE_TOGGLE_BUTTONS         // Exclude ToggleButton & ToggleButtons
 // #define IMGEE_DISABLE_TOGGLE_MOUSE_WHEEL     // Exclude mouse-wheel support on ToggleButton(s)
 // #define IMGEE_DISABLE_MOUSE_WHEEL_CONTROLS   // Exclude all wheel sliders, drags, cyclers & combos
 // #define IMGEE_DISABLE_CLICKABLE_LINKS        // Exclude ButtonLink, TextLink & AttachItemCursor
 // #define IMGEE_DISABLE_BADGES                 // Exclude Badge, Pill & Kbd widgets
 // #define IMGEE_DISABLE_SPINNERS               // Exclude Spinner, RadialTimer & CountdownTimer
+// #define IMGEE_DISABLE_COPY_BUTTON            // Exclude CopyButton & CopyLastItemButton
+// #define IMGEE_DISABLE_KNOBS                  // Exclude Knob, DimmerKnob & KnobWithReset
+// #define IMGEE_DISABLE_FILE_DIALOG            // Exclude FilePickerCombo, OpenFileDialog & SaveFileDialog
 // #define IMGEE_DISABLE_POPUP_MENUS            // Exclude SelectPulldown, OpenPopupAtItem & BeginAnchoredPopup
 // #define IMGEE_DISABLE_ICONS                  // Exclude procedural vector icon engine & ImGui::Icon
 // #define IMGEE_DISABLE_ICON_BUTTON            // Exclude IconButton & ButtonIcon
+// #define IMGEE_DISABLE_THEMES                 // Exclude curated style palettes in themes/
 
 // --- Fine-Grained Mouse-Wheel Control Opt-Outs & Style Defaults ---
 // #define IMGEE_DISABLE_GET_MOUSE_WHEEL        // Exclude GetMouseWheel* primitives
@@ -155,9 +171,12 @@
 // #define IMGEE_DISABLE_MOUSE_WHEEL_COMBO      // Exclude MouseWheelCombo & ComboWithReset
 // #define IMGEE_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT // Disable automatic mouse-wheel defeat on scrollable viewports
 
-// --- Image Decoding & Build Optimization ---
+// --- Image Decoding, Path Policy & Host Platform Integration ---
 // #define IMGEE_DISABLE_STB_IMAGE              // Disable ImGee's isolated built-in stb_image decoder
-// #define IMGEE_EXTERNAL_STB_IMAGE             // Compile ImGee's decoder once via contrib/ImGee/imgee_stb_image.cpp
+// #define IMGEE_EXTERNAL_STB_IMAGE             // Compile ImGee's decoder once via imgee_stb_image.cpp
+// #define IMGEE_NO_IMGWINDOW_BRIDGE            // Disable automatic ImgWindow.h discovery & wiring
+// #define IMGEE_FILEPATHS_FORCE_RELATIVE 1     // Force local Markdown image paths to resolve strictly as relative paths
+//                                              // (Defaults to 1 when bridged to ImgWindow, and 0 in pure standalone builds)
 
 // ============================================================================
 // Bidirectional Opt-Out Propagation: IMGEE_DISABLE_* -> CONTRIB_DISABLE_*
@@ -176,6 +195,12 @@
     #ifndef IMGEE_DISABLE_TYPOGRAPHY
         #define IMGEE_DISABLE_TYPOGRAPHY
     #endif
+    #ifndef IMGEE_DISABLE_ZOOMABLE_VIEWPORT
+        #define IMGEE_DISABLE_ZOOMABLE_VIEWPORT
+    #endif
+    #ifndef IMGEE_DISABLE_DOC_VIEWER
+        #define IMGEE_DISABLE_DOC_VIEWER
+    #endif
 #endif
 #if defined(IMGEE_DISABLE_WIDGETS) && !defined(CONTRIB_DISABLE_WIDGETS)
     #define CONTRIB_DISABLE_WIDGETS
@@ -188,6 +213,12 @@
 #endif
 #if defined(IMGEE_DISABLE_TYPOGRAPHY) && !defined(CONTRIB_DISABLE_TYPOGRAPHY)
     #define CONTRIB_DISABLE_TYPOGRAPHY
+#endif
+#if defined(IMGEE_DISABLE_ZOOMABLE_VIEWPORT) && !defined(CONTRIB_DISABLE_ZOOMABLE_VIEWPORT)
+    #define CONTRIB_DISABLE_ZOOMABLE_VIEWPORT
+#endif
+#if defined(IMGEE_DISABLE_DOC_VIEWER) && !defined(CONTRIB_DISABLE_DOC_VIEWER)
+    #define CONTRIB_DISABLE_DOC_VIEWER
 #endif
 #if defined(IMGEE_DISABLE_TEXT_MD) && !defined(CONTRIB_DISABLE_TEXT_MD)
     #define CONTRIB_DISABLE_TEXT_MD
@@ -266,8 +297,18 @@
 #endif
 
 // ============================================================================
-// 0. ISOLATED INTERNAL IMAGE DECODER (Turnkey PNG/JPEG/BMP/GIF/TGA support)
+// 0. HOST BACKEND & ISOLATED INTERNAL IMAGE DECODER
 // ============================================================================
+
+#include "imgee_host_backend.h"
+
+#ifndef IMGEE_FILEPATHS_FORCE_RELATIVE
+    #if !defined(IMGEE_NO_IMGWINDOW_BRIDGE) && (defined(IMGWINDOW_H) || (defined(__has_include) && __has_include("ImgWindow.h")))
+        #define IMGEE_FILEPATHS_FORCE_RELATIVE 1
+    #else
+        #define IMGEE_FILEPATHS_FORCE_RELATIVE 0
+    #endif
+#endif
 
 #if !defined(IMGEE_DISABLE_STB_IMAGE)
 #include "imgee_stbi_internal.h"
@@ -286,7 +327,7 @@
 #include "widgets/includes.h"
 
 // ============================================================================
-// 3. THEMES (Curated cockpit & studio style presets)
+// 3. THEMES (Curated color style presets)
 // ============================================================================
 
 #include "themes/includes.h"
@@ -303,7 +344,7 @@
 // 5. HOST PLATFORM BRIDGES (ImgWindow Named Texture Resolver, Decoder & Shutdown)
 // ============================================================================
 
-#if defined(IMGWINDOW_H) || (defined(__has_include) && __has_include("ImgWindow.h"))
+#if !defined(IMGEE_NO_IMGWINDOW_BRIDGE) && (defined(IMGWINDOW_H) || (defined(__has_include) && __has_include("ImgWindow.h")))
 #if !defined(IMGWINDOW_H)
 #include "ImgWindow.h"
 #endif
@@ -327,15 +368,17 @@ namespace ImGeeDetail {
             );
 #endif
 
-#if defined(IMGUI_MARKDOWN_IMAGE_SERVICE_H)
-            // 3. Register shutdown handler to purge Markdown VRAM cache on plugin stop/reload
-            ImgWindow::AddShutdownHandler(&ImGui::MarkdownImageService::ClearTextureCache);
-#endif
+            // 3. Register ImGee::Shutdown with ImgWindow to purge Markdown VRAM caches on plugin stop/reload
+            ImgWindow::AddShutdownHandler(&ImGee::Shutdown);
         }
     };
     static AutoImgWindowResolverBridge s_AutoImgWindowResolverBridge;
 }
 #endif
+#endif
+
+#if defined(IMGEE_INCLUDE_DEMO)
+#include "imgee_demo.h"
 #endif
 
 #endif // !IMGEE_DISABLE_ALL

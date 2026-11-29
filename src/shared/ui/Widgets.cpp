@@ -1,6 +1,7 @@
 // smart_levers - reusable ImGui widgets and popups
 
 #include "shared/ui/Widgets.h"
+#include "shared/ui/Fonts.h"
 
 #include "shared/ui/Clipboard.h"
 #include "shared/ui/Links.h"
@@ -10,6 +11,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <cstdio>
 
 #include "IconsFontAwesome5.h"
 #include "imgui_internal.h"                     // PushItemFlag: a (?) marker works in a disabled block
@@ -70,8 +72,9 @@ void theme::ApplyBaseStyle_cai()
 }
 
 // Disabled "(?)" marker; hovering it shows `desc`.
-void ui_help_marker_cai(const char* desc)
+void ui_help_marker_cai(const char* desc, float textSize)
 {
+    const float size = textSize > 0.0f ? textSize + static_cast<float>(fonts::SizeStep_cai()) : fonts::HelpSize_cai();
     const float wrap = std::max(ImGui::GetFontSize() * 10.0f,
                                 std::min(ImGui::GetFontSize() * 35.0f,
                                          ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x * 4.0f));
@@ -89,17 +92,21 @@ void ui_help_marker_cai(const char* desc)
     if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##help")) {
         ImGui::PushStyleColor(ImGuiCol_Text, theme::kHelpText);
         ImGui::BeginTooltip();
+        ImGui::PushFont(nullptr, size);
         ImGui::PushTextWrapPos(wrap);
         ImGui::TextUnformatted(desc);
         ImGui::PopTextWrapPos();
+        ImGui::PopFont();
         ImGui::EndTooltip();
         ImGui::PopStyleColor();
     }
     if (ImGui::BeginPopup("##help")) {
         ImGui::PushStyleColor(ImGuiCol_Text, theme::kHelpText);
+        ImGui::PushFont(nullptr, size);
         ImGui::PushTextWrapPos(wrap);
         ImGui::TextUnformatted(desc);
         ImGui::PopTextWrapPos();
+        ImGui::PopFont();
         ImGui::PopStyleColor();
         ImGui::EndPopup();
     }
@@ -495,6 +502,12 @@ void ui_popup_message_cai(const char* id, const std::string& message, const char
     }
 }
 
+// `px` scaled to the font in use.
+float Px_cai(float px)
+{
+    return std::floor(px * ImGui::GetFontSize() / fonts::kFontSize + 0.5f);
+}
+
 // A pill switch with a tick / cross knob.
 bool ui_switch_cai(const char* id, bool& on, bool enabled)
 {
@@ -576,9 +589,9 @@ void ui_state_mark_cai(bool ok)
 }
 
 // A horizontal value bar.
-void ui_bar_cai(float value, float width, const ImVec4& color, float mark)
+void ui_bar_cai(float value, float width, const ImVec4& color, float mark, bool percent)
 {
-    const float h = ImGui::GetTextLineHeight() * 0.7f;
+    const float h = ImGui::GetTextLineHeight() * (percent ? 0.95f : 0.7f);
     const float w = width > 0.0f ? width : std::max(20.0f, ImGui::GetContentRegionAvail().x);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const ImVec2 pos(at.x, at.y + (ImGui::GetTextLineHeight() - h) * 0.5f);
@@ -592,6 +605,47 @@ void ui_bar_cai(float value, float width, const ImVec4& color, float mark)
         const float x = pos.x + w * std::clamp(mark, 0.0f, 1.0f);
         draw->AddLine(ImVec2(x, pos.y - 2.0f), ImVec2(x, pos.y + h + 2.0f), ImGui::GetColorU32(theme::kText), 2.0f);
     }
+    if (percent) {
+        // The number in the middle, in two colours split where the fill ends: white over the
+        // filled part, dark over the empty part - readable at any position.
+        char text[16];
+        std::snprintf(text, sizeof(text), "%.0f %%", v * 100.0f);
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        const ImVec2 textAt(pos.x + std::floor((w - ts.x) * 0.5f), pos.y + std::floor((h - ts.y) * 0.5f));
+        const float split = pos.x + w * v;
+        const ImVec2 end(pos.x + w, pos.y + h);
+        draw->PushClipRect(pos, ImVec2(split, end.y), true);
+        draw->AddText(textAt, ImGui::GetColorU32(theme::kTextOnColor), text);
+        draw->PopClipRect();
+        draw->PushClipRect(ImVec2(split, pos.y), end, true);
+        draw->AddText(textAt, ImGui::GetColorU32(theme::kText), text);
+        draw->PopClipRect();
+    }
+}
+
+// A square button with the icon in its exact centre.
+bool ui_square_icon_button_cai(const char* id, const char* icon, float side, bool enabled, const ImVec4& color)
+{
+    const float s = side > 0.0f ? side : ImGui::GetFrameHeight();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(s, s));
+    ImGui::EndDisabled();
+    const bool hovered = enabled && ImGui::IsItemHovered();
+    const bool held = enabled && ImGui::IsItemActive();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec4 bg = !enabled ? theme::kButtonOff : held ? ImVec4(color.x * 0.8f, color.y * 0.8f, color.z * 0.8f, 1.0f) : color;
+    draw->AddRectFilled(pos, ImVec2(pos.x + s, pos.y + s), ImGui::GetColorU32(bg), ImGui::GetStyle().FrameRounding);
+    if (hovered)                                      // pointed at: an outline only
+        draw->AddRect(ImVec2(pos.x - 1.0f, pos.y - 1.0f), ImVec2(pos.x + s + 1.0f, pos.y + s + 1.0f), ImGui::GetColorU32(theme::kText),
+                      ImGui::GetStyle().FrameRounding, 0, 1.5f);
+    // The icon at 70 % of the square, so it never touches the edges.
+    ImFont* font = ImGui::GetFont();
+    const float fontSize = std::max(8.0f, std::floor(s * 0.7f));
+    const ImVec2 ts = font->CalcTextSizeA(fontSize, 1000.0f, 0.0f, icon);
+    draw->AddText(font, fontSize, ImVec2(pos.x + std::floor((s - ts.x) * 0.5f), pos.y + std::floor((s - ts.y) * 0.5f)),
+                  ImGui::GetColorU32(theme::kTextOnColor), icon);
+    return pressed && enabled;
 }
 
 } // namespace sl::ui

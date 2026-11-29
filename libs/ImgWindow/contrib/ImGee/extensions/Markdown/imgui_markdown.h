@@ -15,9 +15,12 @@
 #include <stdint.h>
 #include <string.h>
 #include <ctype.h>
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <cmath>
 #include "imgui_internal.h"
 
@@ -159,12 +162,46 @@ namespace MarkdownDetail {
 #endif
     }
 
+    inline void StrokeLineCompat(ImDrawList* dl, const ImVec2& p1, const ImVec2& p2, ImU32 col, float thickness) {
+        dl->PathClear();
+        dl->PathLineTo(p1);
+        dl->PathLineTo(p2);
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
+        dl->PathStroke(col, thickness, 0);
+#else
+        dl->PathStroke(col, 0, thickness);
+#endif
+    }
+
+    inline void StrokePolylineCompat(ImDrawList* dl, const ImVec2* pts, int count, ImU32 col, float thickness, ImDrawFlags flags = 0) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
+        dl->AddPolyline(pts, count, col, thickness, flags);
+#else
+        dl->AddPolyline(pts, count, col, flags, thickness);
+#endif
+    }
+
     inline const char* CalcWordWrapPositionCompat(ImFont* font, float scale, const char* text, const char* text_end, float wrap_width) {
 #if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
         float font_size = (font && font->LegacySize > 0.0f) ? font->LegacySize : ImGui::GetFontSize();
         return font->CalcWordWrapPosition(font_size * scale, text, text_end, wrap_width);
 #else
         return font->CalcWordWrapPositionA(scale, text, text_end, wrap_width);
+#endif
+    }
+
+    inline float& GetActiveCaptionFontSizeOverride() {
+        static float s_Override = 0.0f;
+        return s_Override;
+    }
+
+    inline void PushMarkdownFont(ImFont* font) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+        const float ovr = GetActiveCaptionFontSizeOverride();
+        const float target_sz = (ovr > 0.0f) ? ovr : (font ? font->LegacySize : 0.0f);
+        ImGui::PushFont(font, target_sz);
+#else
+        ImGui::PushFont(font);
 #endif
     }
 } // namespace MarkdownDetail
@@ -246,6 +283,21 @@ namespace ImGui
         const char*              linkIcon;
     };
     
+    enum class MarkdownImageAlign : unsigned char
+    {
+        None = 0,
+        Left,
+        Center,
+        Right
+    };
+
+    enum class MarkdownImageFloat : unsigned char
+    {
+        None = 0,
+        Left,
+        Right
+    };
+
     struct MarkdownImageData
     {
         bool                    isValid = false;                    // if true, will draw the image
@@ -257,6 +309,15 @@ namespace ImGui
         ImVec2                  uv1 = ImVec2( 1, 1 );               // see ImGui::Image
         ImVec4                  tint_col = ImVec4( 1, 1, 1, 1 );    // see ImGui::Image
         ImVec4                  border_col = ImVec4( 0, 0, 0, 0 );  // see ImGui::Image
+        ImVec2                  native_size = ImVec2( 0.0f, 0.0f ); // Unscaled pixel dimensions (used by lightbox zoom)
+        MarkdownImageAlign      align = MarkdownImageAlign::None;   // Optional horizontal alignment (left, center, right)
+        int                     captionMode = 0;                    // 0 = follow MarkdownConfig::showImageCaptions, 1 = force show, -1 = force hide
+        std::string             customCaption;                      // Optional custom caption override (uses [alt] when empty)
+        std::string             altOverride;                        // Optional alt text extracted from HTML <img alt="...">
+        int                     lightboxMode = 0;                   // 0 = follow MarkdownConfig::enableImageLightbox, 1 = force enable, -1 = force disable
+        MarkdownImageFloat      floatMode = MarkdownImageFloat::None; // Optional text-wrapping float (float=left, float=right)
+        float                   floatGapX = -1.0f;                  // Optional horizontal gap between floated figure and wrapped text (-1 = auto ~12px * scale)
+        float                   floatGapY = -1.0f;                  // Optional vertical margin below floated figure (-1 = auto ~6px * scale)
     };
 
     enum class MarkdownFormatType
@@ -287,24 +348,42 @@ namespace ImGui
     typedef void                MarkdownLinkCallback( MarkdownLinkCallbackData data );    
     typedef void                MarkdownTooltipCallback( MarkdownTooltipCallbackData data );
 
+    namespace MarkdownDetail {
+        inline bool ShowMarkdownTooltip( ImGuiID id, bool hovered, const char* text, float wrap_width = 400.0f, int delay_frames = -1, bool is_clicked = false );
+    }
+
     inline void defaultMarkdownTooltipCallback( MarkdownTooltipCallbackData data_ )
     {
+        std::string link( data_.linkData.link ? data_.linkData.link : "",
+                          data_.linkData.linkLength > 0 ? (size_t)data_.linkData.linkLength : 0u );
+        std::string tip;
         if( data_.linkData.isImage )
         {
-            ImGui::SetTooltip( "%.*s", data_.linkData.linkLength, data_.linkData.link );
+            std::string alt( data_.linkData.text ? data_.linkData.text : "",
+                             data_.linkData.textLength > 0 ? (size_t)data_.linkData.textLength : 0u );
+            tip = !alt.empty() ? alt : link;
+        }
+        else if( !link.empty() && link[0] == '#' )
+        {
+            tip = "Jump to section\n" + link;
+        }
+        else if( link.rfind( "file:", 0 ) == 0 || link.rfind( "local:", 0 ) == 0 || link.find( ".pdf" ) != std::string::npos )
+        {
+            tip = "Open document\n" + link;
         }
         else
         {
-            std::string link(data_.linkData.link, (size_t)data_.linkData.linkLength);
-            if (link.rfind("file:", 0) == 0 || link.rfind("local:", 0) == 0 || link.find(".pdf") != std::string::npos)
+            if( data_.linkIcon && data_.linkIcon[0] != '\0' )
             {
-                ImGui::SetTooltip( "Open document\n%.*s", data_.linkData.linkLength, data_.linkData.link );
+                tip = std::string( data_.linkIcon ) + " Open in browser\n" + link;
             }
             else
             {
-                ImGui::SetTooltip( "%s Open in browser\n%.*s", data_.linkIcon ? data_.linkIcon : "", data_.linkData.linkLength, data_.linkData.link );
+                tip = "Open in browser\n" + link;
             }
         }
+        ImGuiID tip_id = ImGui::GetID( link.empty() ? "##md_link_tip" : link.c_str() );
+        (void)MarkdownDetail::ShowMarkdownTooltip( tip_id, true, tip.c_str(), 400.0f, -1, false );
     }
 
     typedef MarkdownImageData   MarkdownImageCallback( MarkdownLinkCallbackData data );
@@ -386,6 +465,7 @@ namespace ImGui
         void*                   userData = nullptr;
     };
     typedef void                MarkdownTableStateCallback( const MarkdownTableState& state, void* userData );
+    typedef void                MarkdownTableTooltipCallback( ImGuiID id, bool hovered, const char* markdownText, void* userData );
 
     // -------------------------------------------------------------------------
     // Markdown Color Parser (Named UI Colors, Hex #RRGGBB, #RRGGBBAA, 0xRRGGBB)
@@ -432,10 +512,10 @@ namespace ImGui
         if( str == "gold" )    { out_col = ImVec4( 1.0f,  0.84f, 0.0f,  1.0f ); return true; }
         if( str == "dark" )    { out_col = ImVec4( 0.18f, 0.18f, 0.22f, 1.0f ); return true; }
         if( str == "light" )   { out_col = ImVec4( 0.90f, 0.90f, 0.92f, 1.0f ); return true; }
-        if( str == "danger" )  { out_col = ImVec4( 0.85f, 0.15f, 0.15f, 1.0f ); return true; }
-        if( str == "warning" ) { out_col = ImVec4( 0.95f, 0.75f, 0.10f, 1.0f ); return true; }
-        if( str == "success" ) { out_col = ImVec4( 0.15f, 0.70f, 0.25f, 1.0f ); return true; }
-        if( str == "info" )    { out_col = ImVec4( 0.20f, 0.55f, 0.90f, 1.0f ); return true; }
+        if( str == "danger" || str == "error" || str == "critical" ) { out_col = ImVec4( 0.85f, 0.15f, 0.15f, 1.0f ); return true; }
+        if( str == "warning" || str == "warn" )                      { out_col = ImVec4( 0.95f, 0.75f, 0.10f, 1.0f ); return true; }
+        if( str == "success" || str == "ok" )                        { out_col = ImVec4( 0.15f, 0.70f, 0.25f, 1.0f ); return true; }
+        if( str == "info" )                                          { out_col = ImVec4( 0.20f, 0.55f, 0.90f, 1.0f ); return true; }
 
         // Hex formats: #RRGGBB, #RRGGBBAA, 0xRRGGBB, 0xRRGGBBAA
         size_t start = 0;
@@ -457,60 +537,62 @@ namespace ImGui
         }
 
         std::string hex = str.substr( start );
-        if( hex.length() == 3 )
-        {
-            unsigned int val = 0;
-            if( sscanf( hex.c_str(), "%x", &val ) == 1 )
+        auto parseHexU64 = []( const std::string& h, uint64_t& outVal ) -> bool {
+            if( h.empty() ) return false;
+            uint64_t acc = 0;
+            for( char ch : h )
             {
-                unsigned int r = ( val >> 8 ) & 0xF;
-                unsigned int g = ( val >> 4 ) & 0xF;
-                unsigned int b = val & 0xF;
-                out_col.x = ( ( r << 4 ) | r ) / 255.0f;
-                out_col.y = ( ( g << 4 ) | g ) / 255.0f;
-                out_col.z = ( ( b << 4 ) | b ) / 255.0f;
-                out_col.w = 1.0f;
-                return true;
+                unsigned char uc = static_cast<unsigned char>( ch );
+                uint64_t digit = 0;
+                if( uc >= '0' && uc <= '9' ) digit = static_cast<uint64_t>( uc - '0' );
+                else if( uc >= 'a' && uc <= 'f' ) digit = static_cast<uint64_t>( 10 + ( uc - 'a' ) );
+                else if( uc >= 'A' && uc <= 'F' ) digit = static_cast<uint64_t>( 10 + ( uc - 'A' ) );
+                else return false;
+                acc = ( acc << 4 ) | digit;
             }
+            outVal = acc;
+            return true;
+        };
+
+        uint64_t val = 0;
+        if( hex.length() == 3 && parseHexU64( hex, val ) )
+        {
+            unsigned int r = static_cast<unsigned int>( ( val >> 8 ) & 0xF );
+            unsigned int g = static_cast<unsigned int>( ( val >> 4 ) & 0xF );
+            unsigned int b = static_cast<unsigned int>( val & 0xF );
+            out_col.x = ( ( r << 4 ) | r ) / 255.0f;
+            out_col.y = ( ( g << 4 ) | g ) / 255.0f;
+            out_col.z = ( ( b << 4 ) | b ) / 255.0f;
+            out_col.w = 1.0f;
+            return true;
         }
-        else if( hex.length() == 4 )
+        else if( hex.length() == 4 && parseHexU64( hex, val ) )
         {
-            unsigned int val = 0;
-            if( sscanf( hex.c_str(), "%x", &val ) == 1 )
-            {
-                unsigned int r = ( val >> 12 ) & 0xF;
-                unsigned int g = ( val >> 8 ) & 0xF;
-                unsigned int b = ( val >> 4 ) & 0xF;
-                unsigned int a = val & 0xF;
-                out_col.x = ( ( r << 4 ) | r ) / 255.0f;
-                out_col.y = ( ( g << 4 ) | g ) / 255.0f;
-                out_col.z = ( ( b << 4 ) | b ) / 255.0f;
-                out_col.w = ( ( a << 4 ) | a ) / 255.0f;
-                return true;
-            }
+            unsigned int r = static_cast<unsigned int>( ( val >> 12 ) & 0xF );
+            unsigned int g = static_cast<unsigned int>( ( val >> 8 ) & 0xF );
+            unsigned int b = static_cast<unsigned int>( ( val >> 4 ) & 0xF );
+            unsigned int a = static_cast<unsigned int>( val & 0xF );
+            out_col.x = ( ( r << 4 ) | r ) / 255.0f;
+            out_col.y = ( ( g << 4 ) | g ) / 255.0f;
+            out_col.z = ( ( b << 4 ) | b ) / 255.0f;
+            out_col.w = ( ( a << 4 ) | a ) / 255.0f;
+            return true;
         }
-        else if( hex.length() == 6 )
+        else if( hex.length() == 6 && parseHexU64( hex, val ) )
         {
-            unsigned int val = 0;
-            if( sscanf( hex.c_str(), "%x", &val ) == 1 )
-            {
-                out_col.x = ( ( val >> 16 ) & 0xFF ) / 255.0f;
-                out_col.y = ( ( val >> 8 ) & 0xFF ) / 255.0f;
-                out_col.z = ( val & 0xFF ) / 255.0f;
-                out_col.w = 1.0f;
-                return true;
-            }
+            out_col.x = static_cast<float>( ( val >> 16 ) & 0xFF ) / 255.0f;
+            out_col.y = static_cast<float>( ( val >> 8 ) & 0xFF ) / 255.0f;
+            out_col.z = static_cast<float>( val & 0xFF ) / 255.0f;
+            out_col.w = 1.0f;
+            return true;
         }
-        else if( hex.length() == 8 )
+        else if( hex.length() == 8 && parseHexU64( hex, val ) )
         {
-            unsigned long long val = 0;
-            if( sscanf( hex.c_str(), "%llx", &val ) == 1 )
-            {
-                out_col.x = ( ( val >> 24 ) & 0xFF ) / 255.0f;
-                out_col.y = ( ( val >> 16 ) & 0xFF ) / 255.0f;
-                out_col.z = ( ( val >> 8 ) & 0xFF ) / 255.0f;
-                out_col.w = ( val & 0xFF ) / 255.0f;
-                return true;
-            }
+            out_col.x = static_cast<float>( ( val >> 24 ) & 0xFF ) / 255.0f;
+            out_col.y = static_cast<float>( ( val >> 16 ) & 0xFF ) / 255.0f;
+            out_col.z = static_cast<float>( ( val >> 8 ) & 0xFF ) / 255.0f;
+            out_col.w = static_cast<float>( val & 0xFF ) / 255.0f;
+            return true;
         }
         return false;
     }
@@ -525,9 +607,11 @@ namespace ImGui
         MarkdownTagCallback*    tagCallback = NULL;
         MarkdownCodeBlockCallback* codeBlockCallback = NULL;        // Optional host custom syntax/layout handler
         MarkdownTableStateCallback* tableStateCallback = NULL;      // Optional notification callback when table sort or size changes
+        MarkdownTableTooltipCallback* tableTooltipCallback = NULL;  // Optional delayed-tooltip sink for interactive table controls (silent if NULL without TimedTooltip)
         const char*             (*codeBlockDescriptionCallback)( const char* lang, size_t langLength, void* userData ) = NULL; // Optional host language tooltip description callback
         void                    (*setClipboardTextFn)( const char* text, void* userData ) = NULL; // Optional host OS clipboard provider override
         bool                    showCodeCopyButton = true;          // If true, shows one-click [Copy] button in code header
+        bool                    enableTableTooltips = true;         // If true, emits delayed tooltips for sortable table headers and resize grips
         int                     tabSize = 4;                        // Tab stop width for \t expansion (default: 4)
         const char*             linkIcon = "";                      // icon displayd in link tooltip
         const char*             emphasisChars = "*_`~$+";           // string of characters recognized as emphasis markers (*, _, `, ~, $, +)
@@ -552,7 +636,28 @@ namespace ImGui
         ImFont*                 boldItalicFont = nullptr;           // If nullptr, falls back to boldFont or italicFont
         ImFont*                 monoFont = nullptr;                 // If nullptr, falls back to ambient window font
         ImFont*                 regularFont = nullptr;              // If nullptr, falls back to ambient window font
+        ImFont*                 captionFont = nullptr;              // Optional font override for image/lightbox captions (defaults to ImFontRole::Small or 0.875x scale)
+        const char*             baseDir = nullptr;                  // Optional base directory for resolving relative Markdown image paths
+        bool                    showImageCaptions = false;          // If true, renders [alt] text as a centered figure caption beneath images by default
+        bool                    enableImageLightbox = false;        // If true, clicking rendered images opens an in-context zoom lightbox overlay by default
     };
+
+#ifndef IMGUI_MARKDOWN_CONFIG_REGISTRY_DEFINED
+#define IMGUI_MARKDOWN_CONFIG_REGISTRY_DEFINED
+    inline const MarkdownConfig*& GetDefaultMarkdownConfig() {
+        static const MarkdownConfig* s_DefaultConfig = nullptr;
+        return s_DefaultConfig;
+    }
+
+    inline void SetDefaultMarkdownConfig(const MarkdownConfig* config) {
+        GetDefaultMarkdownConfig() = config;
+    }
+
+    inline const MarkdownConfig*& GetActiveMarkdownConfig() {
+        static const MarkdownConfig* s_ActiveConfig = nullptr;
+        return s_ActiveConfig;
+    }
+#endif
 
     //-----------------------------------------------------------------------------
     // External interface (Low-Level Rendering Engine)
@@ -580,7 +685,8 @@ namespace ImGui
                c_ != '{' && c_ != '}';
     }
 
-    // Typographic wrap helper: Prevents orphaned opening quotes/brackets and severed contractions/hyphens
+    // Typographic wrap helper: Prevents orphaned opening/prefix delimiters, severed contractions/hyphens,
+    // and orphaned closing/trailing punctuation on wrapped lines.
     inline const char* AdjustWrapForTypography( const char* text_, const char* endLine, const char* text_end_ )
     {
         if( endLine <= text_ || endLine >= text_end_ )
@@ -589,15 +695,16 @@ namespace ImGui
         char c_ = *endLine;
         char prev_c = *(endLine - 1);
 
-        // 1. Orphaned Opening Delimiter: e.g. " word -> break before the opening delimiter so it travels with the word!
-        if( ( prev_c == '\"' || prev_c == '\'' || prev_c == '(' || prev_c == '[' || prev_c == '{' ) &&
-            ( endLine - 1 > text_ && *(endLine - 2) == ' ' ) )
+        // 1. Orphaned Opening / Prefix Delimiter: e.g. " word or " .acf" -> break before the delimiter so it travels with the word!
+        if( ( prev_c == '\"' || prev_c == '\'' || prev_c == '(' || prev_c == '[' || prev_c == '{' || prev_c == '.' ) &&
+            ( endLine - 1 > text_ && *(endLine - 2) == ' ' ) &&
+            ( c_ != ' ' && c_ != '\t' && c_ != '\n' && c_ != '\r' ) )
         {
             return endLine - 1;
         }
 
-        // 2. Severed Contraction or Hyphen: e.g. "man's" or "semi-final" -> break before the whole compound word!
-        if( ( prev_c == '\'' || prev_c == '-' ) &&
+        // 2. Severed Contraction, Hyphen, or Dotted Token: e.g. "man's", "semi-final", "(i.e.,", "v1.2.1" -> break before the whole token!
+        if( ( prev_c == '\'' || prev_c == '-' || prev_c == '.' ) &&
             ( endLine - 1 > text_ && IsCharInsideWord( *(endLine - 2) ) ) &&
             ( IsCharInsideWord( c_ ) ) )
         {
@@ -609,7 +716,540 @@ namespace ImGui
                 return rewind;
         }
 
+        // 3. Orphaned Closing / Trailing Punctuation: e.g. "(i.e.," breaking between '.' and ',' -> move whole token intact!
+        auto isTrailingPunct = []( char ch ) -> bool {
+            return ch == ',' || ch == '.' || ch == ';' || ch == ':' || ch == '!' || ch == '?' ||
+                   ch == ')' || ch == ']' || ch == '}' || ch == '\"' || ch == '\'';
+        };
+        if( ( prev_c != ' ' && prev_c != '\t' && prev_c != '\n' && prev_c != '\r' ) &&
+            isTrailingPunct( c_ ) )
+        {
+            const char* rewind = endLine - 1;
+            while( rewind > text_ && *rewind != ' ' )
+                --rewind;
+
+            if( rewind > text_ && *rewind == ' ' )
+                return rewind;
+
+            // First token on the line (no earlier space): keep trailing punctuation attached to this line
+            // rather than stranding it at the start of the next line (also fixes ImGui <1.89
+            // CalcWordWrapPositionA stopping before consecutive punctuation like "(i.e.,").
+            const char* advance = endLine;
+            while( advance < text_end_ && isTrailingPunct( *advance ) )
+                ++advance;
+            return advance;
+        }
+
         return endLine;
+    }
+
+    struct MarkdownRenderedLineSpan
+    {
+        ImVec2 min = ImVec2( 0.0f, 0.0f );
+        ImVec2 max = ImVec2( 0.0f, 0.0f );
+    };
+
+    namespace MarkdownDetail
+    {
+        struct FloatBox
+        {
+            MarkdownImageFloat side = MarkdownImageFloat::None;
+            float              minY = 0.0f;
+            float              maxY = 0.0f;
+            float              xMin = 0.0f;
+            float              xMax = 0.0f;
+            float              hGap = 0.0f;
+        };
+
+        struct FloatLayoutScope
+        {
+            ImGuiWindow*        window = nullptr;
+            float               containerLeftX = 0.0f;
+            float               containerRightX = 0.0f;
+            float               deepestMaxY = -FLT_MAX;
+            bool                justPlacedFloat = false;
+            std::vector<FloatBox> boxes;
+        };
+
+        inline std::vector<FloatLayoutScope*>& GetFloatScopeStack()
+        {
+            static std::vector<FloatLayoutScope*> s_Stack;
+            return s_Stack;
+        }
+
+        inline FloatLayoutScope* GetActiveFloatScope()
+        {
+            std::vector<FloatLayoutScope*>& st = GetFloatScopeStack();
+            if( st.empty() ) return nullptr;
+            FloatLayoutScope* top = st.back();
+            if( !top || top->window != ImGui::GetCurrentWindow() ) return nullptr;
+            return top;
+        }
+
+        struct ScopedSuspendFloatScope
+        {
+            ScopedSuspendFloatScope()
+            {
+                GetFloatScopeStack().push_back( nullptr );
+            }
+            ~ScopedSuspendFloatScope()
+            {
+                std::vector<FloatLayoutScope*>& st = GetFloatScopeStack();
+                if( !st.empty() && st.back() == nullptr ) {
+                    st.pop_back();
+                }
+            }
+        };
+
+        inline std::vector<MarkdownRenderedLineSpan>& GetRenderedLineSpans()
+        {
+            static std::vector<MarkdownRenderedLineSpan> s_Lines;
+            return s_Lines;
+        }
+
+        inline void RecordRenderedTextLineSpan( const ImVec2& r_min, const ImVec2& r_max )
+        {
+            std::vector<MarkdownRenderedLineSpan>& lines = GetRenderedLineSpans();
+            if( lines.size() < 128 ) {
+                MarkdownRenderedLineSpan sp;
+                sp.min = r_min;
+                sp.max = r_max;
+                lines.push_back( sp );
+            }
+        }
+
+        inline float GetWindowNaturalLineStartX( ImGuiWindow* win )
+        {
+            if( !win ) return ImGui::GetCursorScreenPos().x;
+            return ImTrunc( win->Pos.x + win->DC.Indent.x + win->DC.ColumnsOffset.x );
+        }
+
+        // Queries active float insets (leftInset, rightInset) over [lineY, lineY + lineH).
+        // Returns true if at least one active float overlaps that vertical span.
+        inline bool QueryFloatBandAtY( float lineY, float lineH, float& out_left_inset, float& out_right_inset )
+        {
+            out_left_inset = 0.0f;
+            out_right_inset = 0.0f;
+            FloatLayoutScope* scope = GetActiveFloatScope();
+            if( !scope || scope->boxes.empty() ) return false;
+
+            float eff_left = scope->containerLeftX;
+            float eff_right = scope->containerRightX;
+            bool any_overlap = false;
+            const float span_h = ( lineH > 1.0f ) ? lineH : ImMax( 1.0f, ImGui::GetTextLineHeight() );
+
+            for( size_t i = 0; i < scope->boxes.size(); ++i ) {
+                const FloatBox& b = scope->boxes[i];
+                if( lineY < ( b.maxY - 0.5f ) && ( lineY + span_h ) > ( b.minY + 0.5f ) ) {
+                    any_overlap = true;
+                    if( b.side == MarkdownImageFloat::Left ) {
+                        eff_left = ImMax( eff_left, b.xMax + b.hGap );
+                    } else if( b.side == MarkdownImageFloat::Right ) {
+                        eff_right = ImMin( eff_right, b.xMin - b.hGap );
+                    }
+                }
+            }
+
+            if( any_overlap ) {
+                out_left_inset = ImMax( 0.0f, eff_left - scope->containerLeftX );
+                out_right_inset = ImMax( 0.0f, scope->containerRightX - eff_right );
+            }
+            return any_overlap;
+        }
+
+        inline void PrepareLineStartForFloats()
+        {
+            FloatLayoutScope* scope = GetActiveFloatScope();
+            if( !scope || scope->boxes.empty() ) return;
+            scope->justPlacedFloat = false;
+
+            ImGuiWindow* win = scope->window;
+            const ImVec2 cur_pos = ImGui::GetCursorScreenPos();
+            float left_inset = 0.0f, right_inset = 0.0f;
+            if( !QueryFloatBandAtY( cur_pos.y, ImGui::GetTextLineHeight(), left_inset, right_inset ) ) {
+                return;
+            }
+            if( left_inset > 0.0f ) {
+                const float natural_start_x = GetWindowNaturalLineStartX( win );
+                const float semantic_indent = ImMax( 0.0f, natural_start_x - scope->containerLeftX );
+                const float target_start_x = scope->containerLeftX + left_inset + semantic_indent;
+                if( cur_pos.x < target_start_x - 0.5f ) {
+                    ImGui::SetCursorScreenPos( ImVec2( target_start_x, cur_pos.y ) );
+                }
+            }
+        }
+
+        inline void ResolveLineFloatGeometry( float explicit_wrap_width, float& out_line_start_x, float& out_width_left )
+        {
+            ImGuiWindow* win = ImGui::GetCurrentWindow();
+            ImVec2 cur_pos = ImGui::GetCursorScreenPos();
+            float natural_start_x = GetWindowNaturalLineStartX( win );
+#if !defined(IMGUI_VERSION_NUM) || IMGUI_VERSION_NUM >= 18000
+            if( ImGuiTable* cur_table = ImGui::GetCurrentTable() ) {
+                if( cur_table->CurrentColumn != -1 && cur_table->CurrentColumn < cur_table->ColumnsCount ) {
+                    natural_start_x = ImMax( natural_start_x, cur_table->Columns[cur_table->CurrentColumn].WorkMinX );
+                }
+            }
+#endif
+            FloatLayoutScope* scope = GetActiveFloatScope();
+            if( scope ) {
+                scope->justPlacedFloat = false;
+            }
+            if( !scope || scope->boxes.empty() ) {
+                out_line_start_x = natural_start_x;
+                const float used_on_line = ImMax( 0.0f, cur_pos.x - out_line_start_x );
+                out_width_left = ( explicit_wrap_width > 0.0f )
+                                     ? ImMax( 10.0f, explicit_wrap_width - used_on_line )
+                                     : ImGui::GetContentRegionAvail().x;
+                return;
+            }
+
+            float left_inset = 0.0f, right_inset = 0.0f;
+            QueryFloatBandAtY( cur_pos.y, ImGui::GetTextLineHeight(), left_inset, right_inset );
+
+            const float semantic_indent = ImMax( 0.0f, natural_start_x - scope->containerLeftX );
+            const float target_start_x = scope->containerLeftX + left_inset + semantic_indent;
+            if( left_inset > 0.0f && cur_pos.x < target_start_x - 0.5f ) {
+                ImGui::SetCursorScreenPos( ImVec2( target_start_x, cur_pos.y ) );
+                cur_pos.x = target_start_x;
+            }
+            out_line_start_x = target_start_x;
+
+            const float base_right_x = ( explicit_wrap_width > 0.0f )
+                                           ? ( scope->containerLeftX + explicit_wrap_width )
+                                           : scope->containerRightX;
+            const float right_limit_x = base_right_x - right_inset;
+            out_width_left = ImMax( 10.0f, right_limit_x - cur_pos.x );
+        }
+
+        // Advances cursor Y past active floats matching 'which' (None = clear both Left and Right).
+        inline bool ClearActiveFloats( MarkdownImageFloat which = MarkdownImageFloat::None )
+        {
+            FloatLayoutScope* scope = GetActiveFloatScope();
+            if( !scope ) return false;
+            scope->justPlacedFloat = false;
+            if( scope->boxes.empty() ) return false;
+
+            ImGuiWindow* win = scope->window;
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18900)
+            if( win && win->DC.IsSameLine ) {
+                ImGui::NewLine();
+            }
+#endif
+            const float cur_y = ImGui::GetCursorScreenPos().y;
+            float target_y = cur_y;
+            for( size_t i = 0; i < scope->boxes.size(); ++i ) {
+                const FloatBox& b = scope->boxes[i];
+                if( which == MarkdownImageFloat::None || b.side == which ) {
+                    if( b.maxY > target_y ) target_y = b.maxY;
+                }
+            }
+            if( target_y > cur_y + 0.25f ) {
+                const float natural_start_x = GetWindowNaturalLineStartX( win );
+                ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( 0.0f, 0.0f ) );
+                ImGui::SetCursorScreenPos( ImVec2( natural_start_x, target_y ) );
+                ImGui::Dummy( ImVec2( 0.0f, 0.0f ) );
+                ImGui::PopStyleVar();
+                return true;
+            }
+            return false;
+        }
+
+        inline MarkdownImageFloat ParseClearFloatMode( const char* param, size_t param_len, bool require_clear_keyword )
+        {
+            std::string s = ( param && param_len > 0 ) ? std::string( param, param_len ) : std::string();
+            for( size_t i = 0; i < s.size(); ++i ) {
+                s[i] = static_cast<char>( tolower( static_cast<unsigned char>( s[i] ) ) );
+            }
+            size_t st = 0;
+            while( st < s.size() && ( s[st] == ' ' || s[st] == '\t' || s[st] == '=' || s[st] == ':' || s[st] == '"' || s[st] == '\'' ) ) ++st;
+            size_t en = s.size();
+            while( en > st && ( s[en - 1] == ' ' || s[en - 1] == '\t' || s[en - 1] == '/' || s[en - 1] == '"' || s[en - 1] == '\'' ) ) --en;
+            s = s.substr( st, en - st );
+
+            if( require_clear_keyword ) {
+                size_t cpos = s.find( "clear" );
+                if( cpos == std::string::npos ) return static_cast<MarkdownImageFloat>( 255 ); // Not a clear directive
+                s = s.substr( cpos + 5 );
+                size_t cst = 0;
+                while( cst < s.size() && ( s[cst] == ' ' || s[cst] == '\t' || s[cst] == '=' || s[cst] == ':' || s[cst] == '"' || s[cst] == '\'' ) ) ++cst;
+                s = s.substr( cst );
+            }
+
+            if( s.rfind( "left", 0 ) == 0 ) return MarkdownImageFloat::Left;
+            if( s.rfind( "right", 0 ) == 0 ) return MarkdownImageFloat::Right;
+            return MarkdownImageFloat::None; // None == clear all/both
+        }
+
+        // --------------------------------------------------------------------
+        // In-Document Live Search Context (v1.2.0)
+        // Renders highlights BEHIND text glyphs via GetCursorScreenPos() +
+        // CalcTextSize() before ImGui::TextUnformatted().
+        // --------------------------------------------------------------------
+        struct MarkdownSearchContext
+        {
+            const char*         query         = nullptr;
+            size_t              queryLen      = 0;
+            bool                caseSensitive = false;
+            int                 activeIndex   = 0;        // 0-based active match index
+            int                 matchCount    = 0;        // Output: total matches seen this frame
+            std::vector<float>* matchLocalYs  = nullptr;  // Output: viewport-local Y per match
+            ImGuiWindow*        viewportWin   = nullptr;  // Target scroll viewport (nullptr = current window)
+            bool                darkSurface   = false;    // True inside dark code blocks even on light themes
+        };
+
+        inline MarkdownSearchContext*& GetActiveSearchContext()
+        {
+            static MarkdownSearchContext* s_Ctx = nullptr;
+            return s_Ctx;
+        }
+
+        inline bool SearchCharEq( char a, char b, bool caseSensitive )
+        {
+            if( caseSensitive ) return a == b;
+            return std::tolower( static_cast<unsigned char>( a ) ) == std::tolower( static_cast<unsigned char>( b ) );
+        }
+
+        inline const char* FindSearchMatch( const char* hay, const char* hayEnd, const char* needle, size_t needleLen, bool caseSensitive )
+        {
+            if( !hay || !hayEnd || !needle || needleLen == 0 ) return nullptr;
+            const size_t hayLen = ( hayEnd > hay ) ? static_cast<size_t>( hayEnd - hay ) : 0u;
+            if( hayLen < needleLen ) return nullptr;
+            const size_t limit = hayLen - needleLen;
+            for( size_t i = 0; i <= limit; ++i )
+            {
+                size_t j = 0;
+                while( j < needleLen && SearchCharEq( hay[i + j], needle[j], caseSensitive ) )
+                {
+                    ++j;
+                }
+                if( j == needleLen )
+                {
+                    return hay + i;
+                }
+            }
+            return nullptr;
+        }
+
+        inline void DrawSearchHighlightRect( ImDrawList* dl, const ImVec2& rMin, const ImVec2& rMax, bool isActive, bool darkSurface )
+        {
+            if( !dl ) return;
+            ImGuiWindow* win = ImGui::GetCurrentWindow();
+            if( win && ( rMax.y < win->ClipRect.Min.y || rMin.y > win->ClipRect.Max.y ) )
+            {
+                return;
+            }
+            const ImVec4 winBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+            const bool isLight = !darkSurface && ( ( winBg.x * 0.299f + winBg.y * 0.587f + winBg.z * 0.114f ) > 0.55f );
+
+            const ImU32 fillCol = isLight
+                ? ( isActive ? IM_COL32( 255, 170, 38, 220 ) : IM_COL32( 255, 232, 85, 185 ) )
+                : ( isActive ? IM_COL32( 255, 148, 24, 155 ) : IM_COL32( 255, 210, 48, 86 ) );
+            const ImU32 borderCol = isLight
+                ? IM_COL32( 198, 92, 0, 240 )
+                : IM_COL32( 255, 225, 110, 235 );
+
+            const float rounding = 2.0f;
+            dl->AddRectFilled( rMin, rMax, fillCol, rounding );
+            if( isActive )
+            {
+                AddRectCompat( dl, rMin, rMax, borderCol, rounding, 0, 1.0f );
+            }
+        }
+
+        inline void HighlightSearchMatchesOnSingleLine( MarkdownSearchContext* sc, ImGuiWindow* vpWin, ImDrawList* dl,
+                                                        const char* lineStart, const char* lineEnd,
+                                                        const ImVec2& basePos, float lineH )
+        {
+            const char* scan = lineStart;
+            while( scan < lineEnd )
+            {
+                const char* hit = FindSearchMatch( scan, lineEnd, sc->query, sc->queryLen, sc->caseSensitive );
+                if( !hit ) break;
+
+                const float x0 = basePos.x + ImGui::CalcTextSize( lineStart, hit, false ).x;
+                const float w  = ImGui::CalcTextSize( hit, hit + sc->queryLen, false ).x;
+                const int idx = sc->matchCount++;
+                if( sc->matchLocalYs && vpWin )
+                {
+                    sc->matchLocalYs->push_back( basePos.y - vpWin->Pos.y + vpWin->Scroll.y );
+                }
+                const float padX = 1.5f;
+                const float padY = 0.5f;
+                DrawSearchHighlightRect(
+                    dl,
+                    ImVec2( x0 - padX, basePos.y - padY ),
+                    ImVec2( x0 + w + padX, basePos.y + lineH + padY ),
+                    ( idx == sc->activeIndex ),
+                    sc->darkSurface );
+
+                scan = hit + sc->queryLen;
+            }
+        }
+
+        inline void HighlightSearchMatchesBeforeText( const char* text, const char* text_end = nullptr )
+        {
+            MarkdownSearchContext* sc = GetActiveSearchContext();
+            if( !sc || !sc->query || sc->queryLen == 0 || !text ) return;
+            if( !text_end ) text_end = text + std::strlen( text );
+            if( text_end <= text || static_cast<size_t>( text_end - text ) < sc->queryLen ) return;
+
+            // Fast path: skip all font measurement if this segment has zero matches
+            if( !FindSearchMatch( text, text_end, sc->query, sc->queryLen, sc->caseSensitive ) ) return;
+
+            ImGuiWindow* win = ImGui::GetCurrentWindow();
+            if( !win ) return;
+            ImDrawList* dl = win->DrawList;
+            ImGuiWindow* vpWin = sc->viewportWin ? sc->viewportWin : win;
+
+            const ImVec2 basePos = ImGui::GetCursorScreenPos();
+            const float lineH = ImGui::GetTextLineHeight();
+
+            // Check if ImGui text wrapping is active and this segment actually wraps across lines
+            if( win->DC.TextWrapPos >= 0.0f )
+            {
+                const float wrapLimitX = ( win->DC.TextWrapPos > 0.0f )
+                    ? ( win->Pos.x - win->Scroll.x + win->DC.TextWrapPos )
+                    : ( basePos.x + ImGui::GetContentRegionAvail().x );
+                const float totalW = ImGui::CalcTextSize( text, text_end, false ).x;
+                if( wrapLimitX > basePos.x + 1.0f && ( basePos.x + totalW ) > wrapLimitX + 0.5f )
+                {
+                    ImFont* font = ImGui::GetFont();
+                    const float fontScale = ImGui::GetFontScale( false );
+                    const float lineStepY = ImGui::GetTextLineHeightWithSpacing();
+                    const float contStartX = win->Pos.x - win->Scroll.x + win->DC.Indent.x;
+                    float curX = basePos.x;
+                    float curY = basePos.y;
+                    const char* seg = text;
+                    while( seg < text_end )
+                    {
+                        const float availW = ImMax( 16.0f, wrapLimitX - curX );
+                        const char* segEnd = CalcWordWrapPositionCompat( font, fontScale, seg, text_end, availW );
+                        if( segEnd <= seg )
+                        {
+                            ++segEnd;
+                            while( segEnd < text_end && ( ( *segEnd & 0xC0 ) == 0x80 ) ) ++segEnd;
+                        }
+                        HighlightSearchMatchesOnSingleLine( sc, vpWin, dl, seg, segEnd, ImVec2( curX, curY ), lineH );
+                        seg = segEnd;
+                        while( seg < text_end && *seg == ' ' ) ++seg;
+                        curX = contStartX;
+                        curY += lineStepY;
+                    }
+                    return;
+                }
+            }
+
+            HighlightSearchMatchesOnSingleLine( sc, vpWin, dl, text, text_end, basePos, lineH );
+        }
+
+        inline void RenderTextWithSearchHighlight( const char* text, const char* text_end = nullptr )
+        {
+            HighlightSearchMatchesBeforeText( text, text_end );
+            ImGui::TextUnformatted( text, text_end );
+        }
+
+        inline void HighlightSearchMatchesInCapsule( const char* text, size_t len, const ImVec2& itemMin, const ImVec2& itemMax )
+        {
+            MarkdownSearchContext* sc = GetActiveSearchContext();
+            if( !sc || !sc->query || sc->queryLen == 0 || !text || len < sc->queryLen ) return;
+
+            const char* scan = text;
+            const char* end  = text + len;
+            bool anyHit = false;
+            bool isActive = false;
+            ImGuiWindow* win = ImGui::GetCurrentWindow();
+            ImGuiWindow* vpWin = sc->viewportWin ? sc->viewportWin : win;
+
+            while( scan < end )
+            {
+                const char* hit = FindSearchMatch( scan, end, sc->query, sc->queryLen, sc->caseSensitive );
+                if( !hit ) break;
+                const int idx = sc->matchCount++;
+                anyHit = true;
+                if( idx == sc->activeIndex ) isActive = true;
+                if( sc->matchLocalYs && vpWin )
+                {
+                    sc->matchLocalYs->push_back( itemMin.y - vpWin->Pos.y + vpWin->Scroll.y );
+                }
+                scan = hit + sc->queryLen;
+            }
+            if( anyHit && win && win->DrawList )
+            {
+                if( !( itemMax.y < win->ClipRect.Min.y || itemMin.y > win->ClipRect.Max.y ) )
+                {
+                    const ImU32 haloCol = isActive ? IM_COL32( 255, 160, 32, 245 ) : IM_COL32( 255, 215, 64, 210 );
+                    const float pad = isActive ? 2.0f : 1.0f;
+                    AddRectCompat( win->DrawList,
+                        ImVec2( itemMin.x - pad, itemMin.y - pad ),
+                        ImVec2( itemMax.x + pad, itemMax.y + pad ),
+                        haloCol, 4.0f, 0, isActive ? 2.0f : 1.5f );
+                }
+            }
+        }
+
+        struct ScopedSearchDarkSurface
+        {
+            MarkdownSearchContext* ctx  = nullptr;
+            bool                   prev = false;
+            ScopedSearchDarkSurface()
+            {
+                ctx = GetActiveSearchContext();
+                if( ctx )
+                {
+                    prev = ctx->darkSurface;
+                    ctx->darkSurface = true;
+                }
+            }
+            ~ScopedSearchDarkSurface()
+            {
+                if( ctx ) ctx->darkSurface = prev;
+            }
+        };
+    } // namespace MarkdownDetail
+
+#ifndef IMGEE_TEXT_SEARCH_HOOK_DEFINED
+#define IMGEE_TEXT_SEARCH_HOOK_DEFINED
+    namespace Detail {
+        typedef void (*TextSearchHighlightHookFn)(const char* text, const char* text_end);
+        inline TextSearchHighlightHookFn& GetTextSearchHighlightHook() {
+            static TextSearchHighlightHookFn s_Fn = nullptr;
+            return s_Fn;
+        }
+    } // namespace Detail
+#endif
+
+    namespace MarkdownDetail {
+        struct ScopedMarkdownSearchContext
+        {
+            MarkdownSearchContext*            prevCtx  = nullptr;
+            Detail::TextSearchHighlightHookFn prevHook = nullptr;
+
+            explicit ScopedMarkdownSearchContext( MarkdownSearchContext* ctx )
+            {
+                prevCtx  = GetActiveSearchContext();
+                prevHook = Detail::GetTextSearchHighlightHook();
+                GetActiveSearchContext() = ctx;
+                if( ctx && ctx->query && ctx->queryLen > 0 )
+                {
+                    Detail::GetTextSearchHighlightHook() = &HighlightSearchMatchesBeforeText;
+                }
+                else
+                {
+                    Detail::GetTextSearchHighlightHook() = nullptr;
+                }
+            }
+            ~ScopedMarkdownSearchContext()
+            {
+                GetActiveSearchContext()             = prevCtx;
+                Detail::GetTextSearchHighlightHook() = prevHook;
+            }
+        };
+    } // namespace MarkdownDetail
+
+    inline const std::vector<MarkdownRenderedLineSpan>& GetLastMarkdownRenderedLines()
+    {
+        return MarkdownDetail::GetRenderedLineSpans();
     }
 
     struct TextRegion
@@ -627,7 +1267,15 @@ namespace ImGui
             (void)bIndentToHere_;
             if( wrapWidth < 0.0f )
             {
-                ImGui::TextUnformatted( text_, text_end_ );
+                if( text_end_ > text_ )
+                {
+                    MarkdownDetail::PrepareLineStartForFloats();
+                }
+                MarkdownDetail::RenderTextWithSearchHighlight( text_, text_end_ );
+                if( text_end_ > text_ )
+                {
+                    MarkdownDetail::RecordRenderedTextLineSpan( ImGui::GetItemRectMin(), ImGui::GetItemRectMax() );
+                }
                 return;
             }
 #ifdef ORIGINAL
@@ -635,18 +1283,10 @@ namespace ImGui
 #else /* brat's version: */
 			float		scale = ImGui::GetFontScale(false);// use parent's scale
 #endif
-            float       lineStartX = ImGui::GetCurrentWindow()->WorkRect.Min.x;
-#if !defined(IMGUI_VERSION_NUM) || IMGUI_VERSION_NUM >= 18000
-            if( ImGuiTable* cur_table = ImGui::GetCurrentTable() )
-            {
-                if( cur_table->CurrentColumn != -1 && cur_table->CurrentColumn < cur_table->ColumnsCount )
-                {
-                    lineStartX = cur_table->Columns[cur_table->CurrentColumn].WorkMinX;
-                }
-            }
-#endif
+            float       lineStartX = 0.0f;
+            float       widthLeft = 0.0f;
+            MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
             float       usedOnLine = ImMax( 0.0f, ImGui::GetCursorScreenPos().x - lineStartX );
-            float       widthLeft = ( wrapWidth > 0.0f ) ? ImMax( 10.0f, wrapWidth - usedOnLine ) : GetContentRegionAvail().x;
             const char* endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
             endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
 
@@ -666,10 +1306,15 @@ namespace ImGui
                 else if( endLine > first_non_space && endLine < text_end_ )
                 {
                     const char* word_end = first_non_space;
-                    while( word_end < text_end_ && IsCharInsideWord( *word_end ) ) ++word_end;
+                    while( word_end < text_end_ && *word_end != ' ' && *word_end != '\t' && *word_end != '\n' && *word_end != '\r' ) ++word_end;
                     if( endLine < word_end )
                     {
-                        breaks_first_word = true;
+                        const float fullLineWidth = usedOnLine + widthLeft;
+                        const float tokenWidth = ImGui::CalcTextSize( first_non_space, word_end, false ).x;
+                        if( tokenWidth <= fullLineWidth + 0.5f )
+                        {
+                            breaks_first_word = true;
+                        }
                     }
                 }
 
@@ -678,25 +1323,33 @@ namespace ImGui
                     // Push to next line and suppress inter-item leading space!
                     ImGui::NewLine();
                     text_ = first_non_space;
-                    widthLeft = ( wrapWidth > 0.0f ) ? wrapWidth : ImGui::GetContentRegionAvail().x;
+                    MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
                     endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
                     endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
                 }
             }
             
-            ImGui::TextUnformatted( text_, endLine );
-            widthLeft = ( wrapWidth > 0.0f ) ? wrapWidth : GetContentRegionAvail().x;
+            MarkdownDetail::RenderTextWithSearchHighlight( text_, endLine );
+            if( endLine > text_ )
+            {
+                MarkdownDetail::RecordRenderedTextLineSpan( ImGui::GetItemRectMin(), ImGui::GetItemRectMax() );
+            }
             while( endLine < text_end_ )
             {
                 text_ = endLine;
                 while( text_ < text_end_ && *text_ == ' ' ) { ++text_; }    // skip spaces at start of line
+                MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
                 endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
                 endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
                 if( text_ == endLine && text_ < text_end_ ) 
                 {
                     endLine++;
                 }
-                ImGui::TextUnformatted( text_, endLine );
+                MarkdownDetail::RenderTextWithSearchHighlight( text_, endLine );
+                if( endLine > text_ )
+                {
+                    MarkdownDetail::RecordRenderedTextLineSpan( ImGui::GetItemRectMin(), ImGui::GetItemRectMax() );
+                }
             }
         }
 
@@ -709,6 +1362,7 @@ namespace ImGui
 
         void ApplyBullet( float custom_spacing = -1.0f )
         {
+            MarkdownDetail::PrepareLineStartForFloats();
             float startX = ImGui::GetCursorScreenPos().x;
             ImGui::Bullet();
             ImGui::SameLine( 0.0f, GetBulletSpacing( custom_spacing ) );
@@ -718,6 +1372,7 @@ namespace ImGui
             {
                 ImGui::Indent( bulletIndent );
                 indentX += bulletIndent;
+                MarkdownDetail::PrepareLineStartForFloats();
             }
         }
 
@@ -729,6 +1384,7 @@ namespace ImGui
 
         void ApplyOrderedNumber( const char* num_str, const char* num_str_end, float custom_spacing = -1.0f )
         {
+            MarkdownDetail::PrepareLineStartForFloats();
             float startX = ImGui::GetCursorScreenPos().x;
             ImGui::TextUnformatted( num_str, num_str_end );
             float spacing = ( custom_spacing >= 0.0f ) ? custom_spacing : ( ImGui::GetStyle().ItemSpacing.x * 0.5f );
@@ -739,6 +1395,7 @@ namespace ImGui
             {
                 ImGui::Indent( numIndent );
                 indentX += numIndent;
+                MarkdownDetail::PrepareLineStartForFloats();
             }
         }
 
@@ -853,7 +1510,7 @@ namespace ImGui
 		};
         EmphasisState state = NONE;
         TextBlock text;
-        char sym;
+        char sym = 0;
 	};
 
     inline void DrawTextDecorationLine( ImColor col_, bool is_strikethrough_ )
@@ -984,7 +1641,88 @@ namespace ImGui
 			formatInfo.type = MarkdownFormatType::EMPHASIS;
 			mdConfig_.formatCallback(formatInfo, true);
 			const char* text = markdown_ + textStart;
-			textRegion_.RenderTextWrapped(text, text + textSize);
+			const char* textEnd = text + textSize;
+
+			bool hasNestedCode = false;
+			if( line_.emphasisChar != '`' && textSize > 2 )
+			{
+				for( const char* s = text; s < textEnd; ++s )
+				{
+					if( *s == '`' ) { hasNestedCode = true; break; }
+				}
+			}
+
+			if( hasNestedCode )
+			{
+				const char* cur = text;
+				bool renderedAny = false;
+				while( cur < textEnd )
+				{
+					const char* bOpen = nullptr;
+					for( const char* s = cur; s < textEnd; ++s )
+					{
+						if( *s == '`' && ( s == text || *(s - 1) != '\\' ) )
+						{
+							bOpen = s;
+							break;
+						}
+					}
+					if( !bOpen )
+					{
+						if( cur < textEnd )
+						{
+							if( renderedAny ) ImGui::SameLine( 0.0f, 0.0f );
+							textRegion_.RenderTextWrapped( cur, textEnd );
+						}
+						break;
+					}
+
+					const char* bClose = nullptr;
+					for( const char* s = bOpen + 1; s < textEnd; ++s )
+					{
+						if( *s == '`' && *(s - 1) != '\\' )
+						{
+							bClose = s;
+							break;
+						}
+					}
+					if( !bClose )
+					{
+						// No matching close backtick; render remainder as normal emphasized text
+						if( cur < textEnd )
+						{
+							if( renderedAny ) ImGui::SameLine( 0.0f, 0.0f );
+							textRegion_.RenderTextWrapped( cur, textEnd );
+						}
+						break;
+					}
+
+					// 1. Render preceding text segment if non-empty
+					if( bOpen > cur )
+					{
+						if( renderedAny ) ImGui::SameLine( 0.0f, 0.0f );
+						textRegion_.RenderTextWrapped( cur, bOpen );
+						renderedAny = true;
+					}
+
+					// 2. Render code span segment without enclosing backtick delimiters
+					if( renderedAny ) ImGui::SameLine( 0.0f, 0.0f );
+					MarkdownFormatInfo codeInfo = formatInfo;
+					codeInfo.type = MarkdownFormatType::EMPHASIS;
+					codeInfo.emphasisChar = '`';
+					codeInfo.level = 1;
+					mdConfig_.formatCallback( codeInfo, true );
+					textRegion_.RenderTextWrapped( bOpen + 1, bClose );
+					mdConfig_.formatCallback( codeInfo, false );
+					renderedAny = true;
+
+					cur = bClose + 1;
+				}
+			}
+			else
+			{
+				textRegion_.RenderTextWrapped( text, textEnd );
+			}
 		}
         else                                // render a normal paragraph chunk
         {
@@ -1000,6 +1738,14 @@ namespace ImGui
             if( isLineEmpty )
             {
                 line_.wasBlank = true;
+                MarkdownDetail::FloatLayoutScope* fl_scope = MarkdownDetail::GetActiveFloatScope();
+                if( fl_scope && fl_scope->justPlacedFloat )
+                {
+                    // Suppress the single blank separator line immediately following a floated image
+                    // so the adjacent paragraph/heading aligns pixel-flush with the top of the float!
+                    fl_scope->justPlacedFloat = false;
+                    return;
+                }
             }
 
             formatInfo.type = MarkdownFormatType::NORMAL_TEXT;
@@ -1020,7 +1766,7 @@ namespace ImGui
             {
                 int spaces = tab_size - ( col % tab_size );
                 if( spaces == 0 ) spaces = tab_size;
-                out.append( spaces, ' ' );
+                out.append( static_cast<size_t>( spaces ), ' ' );
                 col += spaces;
             }
             else
@@ -1031,28 +1777,39 @@ namespace ImGui
         }
     }
 
-    inline void DefaultRenderCodeLine( const std::string& line_str, bool is_lua, bool is_cpp, float wrap_screen_x = 0.0f, float scale = 1.0f )
+    inline void DefaultRenderCodeLine( const std::string& line_str, bool is_lua, bool is_cpp, float wrap_screen_x = -FLT_MAX, float scale = 1.0f, bool is_python = false )
     {
+        // Line comment starting at line_str[i]: Lua --, C++ //, Python #
+        auto is_comment_at = [&]( size_t i ) {
+            if( i >= line_str.length() ) return false;
+            if( is_python ) return line_str[i] == '#';
+            if( i + 1 >= line_str.length() ) return false;
+            return ( is_lua && line_str[i] == '-' && line_str[i + 1] == '-' ) ||
+                   ( is_cpp && line_str[i] == '/' && line_str[i + 1] == '/' );
+        };
         if( line_str.empty() )
         {
             ImGui::NewLine();
             return;
         }
 
-        if( !is_lua && !is_cpp )
+        float line_start_x = ImGui::GetCursorScreenPos().x;
+        const bool has_wrap = ( wrap_screen_x > line_start_x );
+
+        if( !is_lua && !is_cpp && !is_python )
         {
             ImGui::PushStyleColor( ImGuiCol_Text, IM_COL32( 220, 225, 235, 255 ) );
-            if( wrap_screen_x > 0.0f )
+            if( has_wrap )
             {
                 ImGuiWindow* win = ImGui::GetCurrentWindow();
                 float wrap_local_x = wrap_screen_x - ( win->Pos.x - win->Scroll.x );
                 ImGui::PushTextWrapPos( wrap_local_x );
-                ImGui::TextUnformatted( line_str.c_str() );
+                MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
                 ImGui::PopTextWrapPos();
             }
             else
             {
-                ImGui::TextUnformatted( line_str.c_str() );
+                MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
             }
             ImGui::PopStyleColor();
             return;
@@ -1060,32 +1817,30 @@ namespace ImGui
 
         // Check leading whitespace
         size_t first_non_space = line_str.find_first_not_of( " \t" );
-        float line_start_x = ImGui::GetCursorScreenPos().x;
         float indent_w = 0.0f;
         if( first_non_space != std::string::npos && first_non_space > 0 )
         {
             indent_w = ImGui::CalcTextSize( line_str.c_str(), line_str.c_str() + first_non_space ).x;
         }
-        float max_continuation = ( wrap_screen_x > line_start_x ) ? ( ( wrap_screen_x - line_start_x ) * 0.5f ) : ( 32.0f * scale );
+        float max_continuation = has_wrap ? ( ( wrap_screen_x - line_start_x ) * 0.5f ) : ( 32.0f * scale );
         float continuation_indent = ImMin( indent_w + 16.0f * scale, max_continuation );
 
         if( first_non_space != std::string::npos )
         {
-            if( ( is_lua && first_non_space + 1 < line_str.length() && line_str[first_non_space] == '-' && line_str[first_non_space + 1] == '-' ) ||
-                ( is_cpp && first_non_space + 1 < line_str.length() && line_str[first_non_space] == '/' && line_str[first_non_space + 1] == '/' ) )
+            if( is_comment_at( first_non_space ) )
             {
                 ImGui::PushStyleColor( ImGuiCol_Text, IM_COL32( 106, 153, 85, 255 ) ); // Comment green
-                if( wrap_screen_x > 0.0f )
+                if( has_wrap )
                 {
                     ImGuiWindow* win = ImGui::GetCurrentWindow();
                     float wrap_local_x = wrap_screen_x - ( win->Pos.x - win->Scroll.x );
                     ImGui::PushTextWrapPos( wrap_local_x );
-                    ImGui::TextUnformatted( line_str.c_str() );
+                    MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
                     ImGui::PopTextWrapPos();
                 }
                 else
                 {
-                    ImGui::TextUnformatted( line_str.c_str() );
+                    MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
                 }
                 ImGui::PopStyleColor();
                 return;
@@ -1093,17 +1848,17 @@ namespace ImGui
             if( is_cpp && line_str[first_non_space] == '#' )
             {
                 ImGui::PushStyleColor( ImGuiCol_Text, IM_COL32( 198, 120, 221, 255 ) ); // Preprocessor purple
-                if( wrap_screen_x > 0.0f )
+                if( has_wrap )
                 {
                     ImGuiWindow* win = ImGui::GetCurrentWindow();
                     float wrap_local_x = wrap_screen_x - ( win->Pos.x - win->Scroll.x );
                     ImGui::PushTextWrapPos( wrap_local_x );
-                    ImGui::TextUnformatted( line_str.c_str() );
+                    MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
                     ImGui::PopTextWrapPos();
                 }
                 else
                 {
-                    ImGui::TextUnformatted( line_str.c_str() );
+                    MarkdownDetail::RenderTextWithSearchHighlight( line_str.c_str(), line_str.c_str() + line_str.size() );
                 }
                 ImGui::PopStyleColor();
                 return;
@@ -1119,25 +1874,48 @@ namespace ImGui
             float tok_w = ImGui::CalcTextSize( text_start, text_end ).x;
             float cur_x = ImGui::GetCursorScreenPos().x;
 
-            if( wrap_screen_x > 0.0f && ( cur_x + tok_w > wrap_screen_x ) && ( cur_x > min_x_for_wrap + 1.0f ) )
+            if( has_wrap && ( cur_x + tok_w > wrap_screen_x ) && ( cur_x > min_x_for_wrap + 1.0f ) )
             {
                 ImGui::NewLine();
                 ImGui::SetCursorScreenPos( ImVec2( line_start_x + continuation_indent, ImGui::GetCursorScreenPos().y ) );
                 min_x_for_wrap = line_start_x + continuation_indent;
+                cur_x = min_x_for_wrap;
             }
 
             ImGui::PushStyleColor( ImGuiCol_Text, col );
-            if( wrap_screen_x > 0.0f )
+            if( has_wrap && ( cur_x + tok_w > wrap_screen_x ) )
             {
-                ImGuiWindow* win = ImGui::GetCurrentWindow();
-                float wrap_local_x = wrap_screen_x - ( win->Pos.x - win->Scroll.x );
-                ImGui::PushTextWrapPos( wrap_local_x );
-                ImGui::TextUnformatted( text_start, text_end );
-                ImGui::PopTextWrapPos();
+                ImFont* font = ImGui::GetFont();
+                float font_scale = ImGui::GetFontScale( false );
+                const char* seg = text_start;
+                while( seg < text_end )
+                {
+                    float seg_cur_x = ImGui::GetCursorScreenPos().x;
+                    float avail_w = ImMax( 20.0f, wrap_screen_x - seg_cur_x );
+                    const char* seg_end = MarkdownDetail::CalcWordWrapPositionCompat( font, font_scale, seg, text_end, avail_w );
+                    if( seg_end <= seg )
+                    {
+                        // Force progress by at least one UTF-8 codepoint if wrap width is extremely narrow
+                        ++seg_end;
+                        while( seg_end < text_end && ( ( *seg_end & 0xC0 ) == 0x80 ) ) ++seg_end;
+                    }
+                    MarkdownDetail::RenderTextWithSearchHighlight( seg, seg_end );
+                    seg = seg_end;
+                    if( seg < text_end )
+                    {
+                        while( seg < text_end && *seg == ' ' ) ++seg;
+                        if( seg < text_end )
+                        {
+                            ImGui::NewLine();
+                            ImGui::SetCursorScreenPos( ImVec2( line_start_x + continuation_indent, ImGui::GetCursorScreenPos().y ) );
+                            min_x_for_wrap = line_start_x + continuation_indent;
+                        }
+                    }
+                }
             }
             else
             {
-                ImGui::TextUnformatted( text_start, text_end );
+                MarkdownDetail::RenderTextWithSearchHighlight( text_start, text_end );
             }
             ImGui::PopStyleColor();
 
@@ -1150,8 +1928,7 @@ namespace ImGui
         while( pos < len )
         {
             // 1. Comments:
-            if( ( is_lua && pos + 1 < len && line_str[pos] == '-' && line_str[pos + 1] == '-' ) ||
-                ( is_cpp && pos + 1 < len && line_str[pos] == '/' && line_str[pos + 1] == '/' ) )
+            if( is_comment_at( pos ) )
             {
                 renderToken( line_str.c_str() + pos, line_str.c_str() + len, IM_COL32( 106, 153, 85, 255 ), true );
                 break;
@@ -1193,6 +1970,14 @@ namespace ImGui
                     static const char* kws[] = { "int", "float", "double", "bool", "void", "char", "auto", "const", "class", "struct", "if", "else", "return", "for", "while", "true", "false", "nullptr", nullptr };
                     for( int k = 0; kws[k]; ++k ) { if( word == kws[k] ) { is_kw = true; break; } }
                 }
+                else if( is_python )
+                {
+                    static const char* kws[] = { "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
+                                                 "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
+                                                 "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise",
+                                                 "return", "try", "while", "with", "yield", nullptr };
+                    for( int k = 0; kws[k]; ++k ) { if( word == kws[k] ) { is_kw = true; break; } }
+                }
 
                 ImU32 col = is_kw ? IM_COL32( 198, 120, 221, 255 ) : IM_COL32( 220, 225, 235, 255 );
                 renderToken( word.c_str(), word.c_str() + word.length(), col, w_end >= len );
@@ -1204,8 +1989,7 @@ namespace ImGui
             size_t other_end = pos;
             while( other_end < len && !isalpha( (unsigned char)line_str[other_end] ) && line_str[other_end] != '_' &&
                    line_str[other_end] != '\"' && line_str[other_end] != '\'' &&
-                   !( is_lua && other_end + 1 < len && line_str[other_end] == '-' && line_str[other_end + 1] == '-' ) &&
-                   !( is_cpp && other_end + 1 < len && line_str[other_end] == '/' && line_str[other_end + 1] == '/' ) )
+                   !is_comment_at( other_end ) )
             {
                 ++other_end;
             }
@@ -1219,6 +2003,11 @@ namespace ImGui
         typedef void (*DisabledCopyTooltipFn)( ImGuiID id, bool hovered );
         typedef void (*ClearTooltipFn)();
         typedef bool (*MarkdownTooltipFn)( ImGuiID id, bool hovered, const char* text, float wrap_width, int delay_frames, bool is_clicked );
+        typedef void (*TableTooltipFn)( ImGuiID id, bool hovered, const char* markdownText, bool is_clicked );
+        typedef float (*MeasureInlineWidthFn)( const char* text, size_t len, const MarkdownConfig* config );
+        typedef void (*RenderInlineCaptionFn)( const char* text, size_t len, const MarkdownConfig* config );
+        typedef ImFont* (*CaptionFontResolverFn)();
+        typedef bool (*DrawVectorIconFn)( ImDrawList* dl, ImVec2 pos, float size, ImU32 col, const char* name );
 
         inline CodeBlockTooltipFn& GetCodeBlockTooltipFn() {
             static CodeBlockTooltipFn s_Fn = nullptr;
@@ -1240,6 +2029,269 @@ namespace ImGui
             return s_Fn;
         }
 
+        inline TableTooltipFn& GetTableTooltipFn() {
+            static TableTooltipFn s_Fn = nullptr;
+            return s_Fn;
+        }
+
+        inline MeasureInlineWidthFn& GetMeasureInlineWidthFn() {
+            static MeasureInlineWidthFn s_Fn = nullptr;
+            return s_Fn;
+        }
+
+        inline RenderInlineCaptionFn& GetRenderInlineCaptionFn() {
+            static RenderInlineCaptionFn s_Fn = nullptr;
+            return s_Fn;
+        }
+
+        inline CaptionFontResolverFn& GetCaptionFontResolver() {
+            static CaptionFontResolverFn s_Fn = nullptr;
+            return s_Fn;
+        }
+
+        inline DrawVectorIconFn& GetDrawVectorIconFn() {
+            static DrawVectorIconFn s_Fn = nullptr;
+            return s_Fn;
+        }
+
+        inline float GetNativeFontPixelSize( ImFont* font ) {
+            if( !font ) return 0.0f;
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+            return ( font->LegacySize > 0.0f ) ? font->LegacySize : 0.0f;
+#else
+            return ( font->FontSize > 0.0f ) ? font->FontSize : 0.0f;
+#endif
+        }
+
+        inline float GetActiveContentZoom() {
+            ImFont* f = ImGui::GetFont();
+            float cur_sz = ImGui::GetFontSize();
+            float nat_sz = GetNativeFontPixelSize( f );
+            if( cur_sz > 0.0f && nat_sz > 0.0f ) {
+                return cur_sz / nat_sz;
+            }
+            float win_scale = ImGui::GetFontScale( false );
+            return ( win_scale > 0.0f ) ? win_scale : 1.0f;
+        }
+
+        struct FullLineWidthContext {
+            float width = 0.0f;
+            bool  parentAligned = false;
+        };
+
+        inline FullLineWidthContext& GetActiveFullLineWidthContext() {
+            static FullLineWidthContext s_Ctx;
+            return s_Ctx;
+        }
+
+        struct ScopedFullLineWidth {
+            FullLineWidthContext prev;
+            ScopedFullLineWidth( float w, bool aligned ) : prev( GetActiveFullLineWidthContext() ) {
+                FullLineWidthContext next;
+                next.width = w;
+                next.parentAligned = aligned;
+                GetActiveFullLineWidthContext() = next;
+            }
+            ~ScopedFullLineWidth() {
+                GetActiveFullLineWidthContext() = prev;
+            }
+        };
+
+        inline float ResolveFullLineAvailWidth( const MarkdownConfig* cfg ) {
+            const FullLineWidthContext& ctx = GetActiveFullLineWidthContext();
+            if( ctx.width > 0.0f ) return ctx.width;
+            if( cfg && cfg->wrapWidth > 0.0f ) return cfg->wrapWidth;
+            if( FloatLayoutScope* fl = GetActiveFloatScope() ) {
+                const float scope_w = fl->containerRightX - fl->containerLeftX;
+                if( scope_w > 1.0f ) return scope_w;
+            }
+            return ImGui::GetContentRegionAvail().x;
+        }
+
+        // Nesting-safe background underlay helper: records draw command & index offsets before
+        // rendering foreground content, then draws background primitives and rotates those
+        // commands behind the foreground without opening an ImDrawListSplitter.
+        struct ImDrawListUnderlayScope {
+            ImDrawList* dl;
+            bool        enabled;
+            int         fg_cmd_start;
+            int         fg_idx_start;
+            int         bg_cmd_start;
+            int         bg_idx_start;
+
+            explicit ImDrawListUnderlayScope( ImDrawList* draw_list, bool enable = true )
+                : dl( draw_list ), enabled( enable ), fg_cmd_start( 0 ), fg_idx_start( 0 ), bg_cmd_start( 0 ), bg_idx_start( 0 ) {
+                if( !dl || !enabled ) return;
+                if( dl->CmdBuffer.Size == 0 || dl->CmdBuffer.back().ElemCount > 0 || dl->CmdBuffer.back().UserCallback != nullptr ) {
+                    dl->AddDrawCmd();
+                }
+                fg_cmd_start = dl->CmdBuffer.Size - 1;
+                fg_idx_start = dl->IdxBuffer.Size;
+            }
+
+            void BeginBackground() {
+                if( !dl || !enabled ) return;
+                while( dl->CmdBuffer.Size > fg_cmd_start &&
+                       dl->CmdBuffer.back().ElemCount == 0 &&
+                       dl->CmdBuffer.back().UserCallback == nullptr ) {
+                    dl->CmdBuffer.pop_back();
+                }
+                dl->AddDrawCmd();
+                bg_cmd_start = dl->CmdBuffer.Size - 1;
+                bg_idx_start = dl->IdxBuffer.Size;
+            }
+
+            void EndUnderlay() {
+                if( !dl || !enabled ) return;
+                while( dl->CmdBuffer.Size > bg_cmd_start &&
+                       dl->CmdBuffer.back().ElemCount == 0 &&
+                       dl->CmdBuffer.back().UserCallback == nullptr ) {
+                    dl->CmdBuffer.pop_back();
+                }
+                const int total_cmds = dl->CmdBuffer.Size;
+                const int total_idxs = dl->IdxBuffer.Size;
+                if( bg_cmd_start > fg_cmd_start && total_cmds > bg_cmd_start &&
+                    bg_idx_start > fg_idx_start && total_idxs > bg_idx_start ) {
+                    unsigned int running_idx_offset = dl->CmdBuffer.Data[fg_cmd_start].IdxOffset;
+                    std::rotate( dl->IdxBuffer.Data + fg_idx_start,
+                                 dl->IdxBuffer.Data + bg_idx_start,
+                                 dl->IdxBuffer.Data + total_idxs );
+                    std::rotate( dl->CmdBuffer.Data + fg_cmd_start,
+                                 dl->CmdBuffer.Data + bg_cmd_start,
+                                 dl->CmdBuffer.Data + total_cmds );
+                    for( int c = fg_cmd_start; c < total_cmds; ++c ) {
+                        dl->CmdBuffer.Data[c].IdxOffset = running_idx_offset;
+                        running_idx_offset += dl->CmdBuffer.Data[c].ElemCount;
+                    }
+                    dl->_IdxWritePtr = dl->IdxBuffer.Data + dl->IdxBuffer.Size;
+                }
+                if( dl->CmdBuffer.Size == 0 || dl->CmdBuffer.back().ElemCount > 0 || dl->CmdBuffer.back().UserCallback != nullptr ) {
+                    dl->AddDrawCmd();
+                }
+            }
+        };
+
+        struct LightboxCaptionCacheEntry {
+            ImGuiID popupId = 0;
+            ImGuiID textHash = 0;
+            int     maxWidthPx = 0;
+            ImVec2  finalTextPos = ImVec2( 0.0f, 0.0f );
+            bool    valid = false;
+        };
+
+        struct LightboxCaptionCache {
+            LightboxCaptionCacheEntry entries[8];
+            int                       nextSlot = 0;
+        };
+
+        inline LightboxCaptionCache& GetLightboxCaptionCache() {
+            static LightboxCaptionCache s_Cache;
+            return s_Cache;
+        }
+
+        struct LightboxViewState {
+            ImGuiID popupId     = 0;
+            float   zoom        = 1.0f;
+            float   lastZoom    = 1.0f;
+            ImVec2  pan         = ImVec2( 0.0f, 0.0f );
+            bool    wasDragging = false;
+
+            void ResetForPopup( ImGuiID id ) {
+                popupId     = id;
+                zoom        = 1.0f;
+                lastZoom    = 1.0f;
+                pan         = ImVec2( 0.0f, 0.0f );
+                wasDragging = false;
+            }
+
+            static float ClampZoom( float z ) {
+                return ( z < 0.50f ) ? 0.50f : ( ( z > 4.00f ) ? 4.00f : z );
+            }
+
+            bool SetZoom( float target ) {
+                const float c = std::round( ClampZoom( target ) * 100.0f ) / 100.0f;
+                const bool changed = ( std::fabs( c - zoom ) > 0.0005f );
+                zoom = c;
+                if( zoom <= 1.001f ) {
+                    pan = ImVec2( 0.0f, 0.0f );
+                }
+                return changed;
+            }
+
+            bool ToggleResetZoom() {
+                if( std::fabs( zoom - 1.0f ) > 0.005f ) {
+                    lastZoom = zoom;
+                    zoom     = 1.0f;
+                    pan      = ImVec2( 0.0f, 0.0f );
+                    return true;
+                }
+                const float prev = ClampZoom( lastZoom );
+                if( std::fabs( prev - 1.0f ) > 0.005f ) {
+                    zoom = prev;
+                    if( zoom <= 1.001f ) {
+                        pan = ImVec2( 0.0f, 0.0f );
+                    }
+                    return true;
+                }
+                return false;
+            }
+        };
+
+        inline LightboxViewState& GetLightboxViewState() {
+            static LightboxViewState s_View;
+            return s_View;
+        }
+
+        struct LightboxTelemetryState {
+            int     openFrame = -1;
+            ImGuiID activePopupId = 0;
+            bool    hasLightboxCaption = false;
+            float   lightboxZoom = 1.0f;
+            ImVec2  lightboxPan = ImVec2( 0.0f, 0.0f );
+            ImVec2  zoomStripMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  zoomStripMax = ImVec2( 0.0f, 0.0f );
+            ImVec2  closeButtonMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  closeButtonMax = ImVec2( 0.0f, 0.0f );
+            ImVec2  lightboxImageMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  lightboxImageMax = ImVec2( 0.0f, 0.0f );
+            ImVec2  lightboxCaptionPlateMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  lightboxCaptionPlateMax = ImVec2( 0.0f, 0.0f );
+            ImVec2  lastInlineImageMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  lastInlineImageMax = ImVec2( 0.0f, 0.0f );
+            ImVec2  lastCaptionMin = ImVec2( 0.0f, 0.0f );
+            ImVec2  lastCaptionMax = ImVec2( 0.0f, 0.0f );
+        };
+
+        inline LightboxTelemetryState& GetLightboxTelemetryState() {
+            static LightboxTelemetryState s_State;
+            return s_State;
+        }
+
+        inline unsigned int NextWindowImageOrdinal( ImGuiWindow* cur_win ) {
+            if( !cur_win ) return 0u;
+            ImGuiWindow* root = cur_win->RootWindow ? cur_win->RootWindow : cur_win;
+            ImGuiStorage* st = &root->StateStorage;
+            const ImGuiID frame_key = root->GetID( "##imgee_md_img_ord_frame" );
+            const ImGuiID count_key = root->GetID( "##imgee_md_img_ord_count" );
+            const int cur_frame = ImGui::GetFrameCount();
+            if( st->GetInt( frame_key, -1 ) != cur_frame ) {
+                st->SetInt( frame_key, cur_frame );
+                st->SetInt( count_key, 0 );
+            }
+            const int idx = st->GetInt( count_key, 0 );
+            st->SetInt( count_key, idx + 1 );
+            return static_cast<unsigned int>( idx );
+        }
+
+        inline bool IsEscapePressedCompat() {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18700)
+            return ImGui::IsKeyPressed( ImGuiKey_Escape, false );
+#else
+            const int esc_idx = ImGui::GetIO().KeyMap[ ImGuiKey_Escape ];
+            return ( esc_idx >= 0 ) ? ImGui::IsKeyPressed( esc_idx, false ) : false;
+#endif
+        }
+
         inline void ShowCodeBlockTooltip( ImGuiID id, bool hovered, const char* text, bool toggle_on_click = false ) {
             if( GetCodeBlockTooltipFn() ) {
                 GetCodeBlockTooltipFn()( id, hovered, text, toggle_on_click );
@@ -1252,18 +2304,73 @@ namespace ImGui
             }
         }
 
-        inline bool ShowMarkdownTooltip( ImGuiID id, bool hovered, const char* text, float wrap_width = 400.0f, int delay_frames = -1, bool is_clicked = false ) {
+        inline void ShowTableTooltip( const MarkdownConfig& mdConfig, ImGuiID id, bool hovered, const char* markdownText, bool is_clicked = false ) {
+            if( !mdConfig.enableTableTooltips || !markdownText || markdownText[0] == '\0' ) {
+                return;
+            }
+            if( mdConfig.tableTooltipCallback ) {
+                mdConfig.tableTooltipCallback( id, hovered && !is_clicked, markdownText, mdConfig.userData );
+                return;
+            }
+            if( GetTableTooltipFn() ) {
+                GetTableTooltipFn()( id, hovered, markdownText, is_clicked );
+            }
+            // Intentional silent fallback when TimedTooltip is omitted and no custom callback is supplied (UX Rule #6).
+        }
+
+        inline void ShowImageLightboxTooltip( const MarkdownConfig& mdConfig, ImGuiID id, bool hovered, const char* markdownText, bool is_clicked = false ) {
+            if( !markdownText || markdownText[0] == '\0' ) {
+                return;
+            }
+            if( mdConfig.tableTooltipCallback ) {
+                mdConfig.tableTooltipCallback( id, hovered && !is_clicked, markdownText, mdConfig.userData );
+                return;
+            }
+            if( GetTableTooltipFn() ) {
+                GetTableTooltipFn()( id, hovered, markdownText, is_clicked );
+            }
+            // Intentional silent fallback when TimedTooltip is omitted and no custom callback is supplied (UX Rule #6).
+        }
+
+        inline bool ShowMarkdownTooltip( ImGuiID id, bool hovered, const char* text, float wrap_width, int delay_frames, bool is_clicked ) {
             if( GetMarkdownTooltipFn() ) {
                 return GetMarkdownTooltipFn()( id, hovered, text, wrap_width, delay_frames, is_clicked );
             }
-            if( hovered && text && text[0] != '\0' ) {
-                ImGui::BeginTooltip();
-                ImGui::TextWrapped( "%s", text );
-                ImGui::EndTooltip();
-                return true;
-            }
+            // Strict silent fallback when TimedTooltip is omitted (UX Manifesto Tenet VI)
+            (void)id;
+            (void)hovered;
+            (void)text;
+            (void)wrap_width;
+            (void)delay_frames;
+            (void)is_clicked;
             return false;
         }
+    }
+
+    inline bool IsMarkdownLightboxOpen()
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        return ( st.openFrame == ImGui::GetFrameCount() ) && ( st.activePopupId != 0 );
+    }
+
+    inline ImGuiID GetActiveMarkdownLightboxID()
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        return ( st.openFrame == ImGui::GetFrameCount() ) ? st.activePopupId : 0;
+    }
+
+    inline void GetLastMarkdownImageRect( ImVec2* out_min, ImVec2* out_max )
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        if( out_min ) *out_min = st.lastInlineImageMin;
+        if( out_max ) *out_max = st.lastInlineImageMax;
+    }
+
+    inline void GetLastMarkdownCaptionRect( ImVec2* out_min, ImVec2* out_max )
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        if( out_min ) *out_min = st.lastCaptionMin;
+        if( out_max ) *out_max = st.lastCaptionMax;
     }
 
     inline bool IsMarkdownClipboardSupported( const MarkdownConfig& config )
@@ -1335,9 +2442,10 @@ namespace ImGui
         bool is_markdown = ( lang_tag == "markdown" || lang_tag == "md" );
         bool is_lua = ( lang_tag == "lua" || lang_tag == "lua51" );
         bool is_cpp = ( lang_tag == "cpp" || lang_tag == "c" || lang_tag == "h" || lang_tag == "hpp" );
+        bool is_python = ( lang_tag == "python" || lang_tag == "py" || lang_tag == "python3" );
         bool is_plaintext = ( lang_tag == "text" || lang_tag == "plaintext" || lang_tag == "txt" );
         bool is_custom = ( mdConfig_.codeBlockCallback != nullptr );
-        bool is_recognized = is_markdown || is_lua || is_cpp || is_plaintext || is_custom;
+        bool is_recognized = is_markdown || is_lua || is_cpp || is_python || is_plaintext || is_custom;
 
         // Generate unique, scroll-stable ID combining content hash and block index:
         ImU32 content_hash = ImHashData( code_, codeLength_ );
@@ -1399,7 +2507,7 @@ namespace ImGui
                         stripped += ( *ls == '\t' ) ? 4 : 1;
                         ++ls;
                     }
-                    stripped_preview.append( ls, le - ls );
+                    stripped_preview.append( ls, static_cast<size_t>( le - ls ) );
                     if( cp < cend && *cp == '\r' ) { stripped_preview.push_back( *cp ); ++cp; }
                     if( cp < cend && *cp == '\n' ) { stripped_preview.push_back( *cp ); ++cp; }
                 }
@@ -1424,6 +2532,7 @@ namespace ImGui
         }
         else
         {
+            MarkdownDetail::ScopedSearchDarkSurface dark_code_search;
             float wrap_screen_x = start_pos.x + avail_width - pad_x;
             const char* p = code_;
             const char* end = code_ + codeLength_;
@@ -1443,7 +2552,7 @@ namespace ImGui
                 }
 
                 ExpandTabs( line_start, line_end, line_buf, mdConfig_.tabSize > 0 ? mdConfig_.tabSize : 4 );
-                DefaultRenderCodeLine( line_buf, is_lua, is_cpp, wrap_screen_x, scale );
+                DefaultRenderCodeLine( line_buf, is_lua, is_cpp, wrap_screen_x, scale, is_python );
 
                 if( p < end && *p == '\r' ) ++p;
                 if( p < end && *p == '\n' ) ++p;
@@ -1554,13 +2663,14 @@ namespace ImGui
                 {
                     if( is_cpp ) tip_text = "C++ format (Syntax highlighted)";
                     else if( is_lua ) tip_text = "Lua format (Syntax highlighted)";
+                    else if( is_python ) tip_text = "Python format (Syntax highlighted)";
                     else if( is_markdown ) tip_text = "Markdown format (Supports live Preview)";
                     else if( is_plaintext ) tip_text = "Plain text format (Unformatted)";
                     else if( is_custom ) tip_text = "Custom host language syntax";
                     else tip_text = "Plain text (Unrecognized language)";
                 }
 
-                MarkdownDetail::ShowCodeBlockTooltip( (int)code_id + 3, chip_hovered, tip_text, true );
+                MarkdownDetail::ShowCodeBlockTooltip( code_id + 3u, chip_hovered, tip_text, true );
                 ImGui::PopID();
 
                 // Style colors:
@@ -1579,6 +2689,12 @@ namespace ImGui
                     chip_bg = IM_COL32( 40, 60, 140, 230 );
                     chip_bg_hover = IM_COL32( 52, 78, 175, 245 );
                     chip_fg = IM_COL32( 220, 230, 255, 255 );
+                }
+                else if( is_python )
+                {
+                    chip_bg = IM_COL32( 52, 101, 164, 230 );       // Python blue, with its yellow as the text
+                    chip_bg_hover = IM_COL32( 64, 122, 196, 245 );
+                    chip_fg = IM_COL32( 255, 222, 87, 255 );
                 }
                 else if( is_markdown )
                 {
@@ -1663,7 +2779,7 @@ namespace ImGui
                                     stripped += ( *ls == '\t' ) ? 4 : 1;
                                     ++ls;
                                 }
-                                clip_text.append( ls, le - ls );
+                                clip_text.append( ls, static_cast<size_t>( le - ls ) );
                                 if( cp < cend && *cp == '\r' ) { clip_text.push_back( *cp ); ++cp; }
                                 if( cp < cend && *cp == '\n' ) { clip_text.push_back( *cp ); ++cp; }
                             }
@@ -1692,7 +2808,7 @@ namespace ImGui
                         const char* copy_tip = is_markdown
                             ? "Copies raw markdown plain text to your clipboard (unformatted text)."
                             : "Copies the contents of this code block to your clipboard.";
-                        MarkdownDetail::ShowCodeBlockTooltip( (int)code_id + 2, btn_hovered, copy_tip, false );
+                        MarkdownDetail::ShowCodeBlockTooltip( code_id + 2u, btn_hovered, copy_tip, false );
                     }
                 }
                 else
@@ -1704,9 +2820,10 @@ namespace ImGui
                     {
                         MarkdownDetail::GetDisabledCopyTooltipFn()( ImGui::GetItemID(), btn_hovered );
                     }
-                    else if( btn_hovered )
+                    else
                     {
-                        ImGui::SetTooltip( "System clipboard integration is not enabled on this platform build." );
+                        MarkdownDetail::ShowCodeBlockTooltip( ImGui::GetItemID(), btn_hovered,
+                                                              "System clipboard integration is not enabled on this platform build.", false );
                     }
                 }
 
@@ -1762,12 +2879,13 @@ namespace ImGui
                 // Draw Icon:
                 if( is_recently_copied )
                 {
-                    // Checkmark vector icon
-                    ImVec2 p1( icon_x, icon_y + 5.5f * scale );
-                    ImVec2 p2( icon_x + 3.2f * scale, icon_y + 8.5f * scale );
-                    ImVec2 p3( icon_x + 9.0f * scale, icon_y + 1.5f * scale );
-                    dl->AddLine( p1, p2, icon_col, 1.5f * scale );
-                    dl->AddLine( p2, p3, icon_col, 1.5f * scale );
+                    // Checkmark vector icon (zero-bias mitered 3-point polyline)
+                    const ImVec2 chk_pts[3] = {
+                        ImVec2( icon_x, icon_y + 5.5f * scale ),
+                        ImVec2( icon_x + 3.2f * scale, icon_y + 8.5f * scale ),
+                        ImVec2( icon_x + 9.0f * scale, icon_y + 1.5f * scale )
+                    };
+                    ImGui::MarkdownDetail::StrokePolylineCompat( dl, chk_pts, 3, icon_col, 1.5f * scale, 0 );
                 }
                 else
                 {
@@ -1814,7 +2932,7 @@ namespace ImGui
                 }
                 bool raw_hovered = ImGui::IsItemHovered();
                 if( raw_hovered ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
-                MarkdownDetail::ShowCodeBlockTooltip( (int)code_id + 4, raw_hovered, "Switch to raw markdown text format (Unrendered plain text with markdown syntax).", false );
+                MarkdownDetail::ShowCodeBlockTooltip( code_id + 4u, raw_hovered, "Switch to raw markdown text format (Unrendered plain text with markdown syntax).", false );
 
                 // Zone 2: Switch track (middle)
                 ImVec2 track_pos( toggle_start.x + raw_sz.x + 2.0f * scale + toggle_gap, control_y + ( control_h - toggle_track_h ) * 0.5f );
@@ -1863,7 +2981,7 @@ namespace ImGui
                         }
                     }
                 }
-                MarkdownDetail::ShowCodeBlockTooltip( (int)code_id + 1, track_hovered, "Toggle between raw source markdown and rendered preview (Click or mouse wheel).", false );
+                MarkdownDetail::ShowCodeBlockTooltip( code_id + 1u, track_hovered, "Toggle between raw source markdown and rendered preview (Click or mouse wheel).", false );
 
                 // Zone 3: Preview text button
                 ImVec2 prev_pos( track_pos.x + toggle_track_w + toggle_gap, control_y );
@@ -1880,7 +2998,7 @@ namespace ImGui
                 }
                 bool prev_hovered = ImGui::IsItemHovered();
                 if( prev_hovered ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
-                MarkdownDetail::ShowCodeBlockTooltip( (int)code_id + 5, prev_hovered, "Switch to live rendered markdown preview (Formatted headings, lists, pills, and styles).", false );
+                MarkdownDetail::ShowCodeBlockTooltip( code_id + 5u, prev_hovered, "Switch to live rendered markdown preview (Formatted headings, lists, pills, and styles).", false );
 
                 // Animation smoothing
                 ImGuiID anim_id = ImGui::GetID( "##raw_prev_anim" );
@@ -2193,7 +3311,7 @@ namespace ImGui
             // If cell begins with an HTML-style tag: <tag_name ...>inner_text</tag_name>
             if( *p == '<' )
             {
-                const char* tag_close = (const char*)memchr( p, '>', end - p );
+                const char* tag_close = (const char*)memchr( p, '>', static_cast<size_t>( end - p ) );
                 if( tag_close && tag_close < end )
                 {
                     // Find tag name
@@ -2297,7 +3415,7 @@ namespace ImGui
             if( ( *p == '[' || *p == '{' ) )
             {
                 char close_b = ( *p == '[' ) ? ']' : '}';
-                const char* b_close = (const char*)memchr( p, close_b, end - p );
+                const char* b_close = (const char*)memchr( p, close_b, static_cast<size_t>( end - p ) );
                 if( b_close && b_close + 1 < end && *(b_close + 1) == '(' )
                 {
                     const char* link_text_start = p + 1;
@@ -2351,7 +3469,7 @@ namespace ImGui
             ImVec2 sz;
             if( chosen_font )
             {
-                ImGui::ImGeeCompat::PushFont( chosen_font );
+                MarkdownDetail::PushMarkdownFont( chosen_font );
                 sz = ImGui::CalcTextSize( s, e );
                 ImGui::PopFont();
             }
@@ -2382,7 +3500,7 @@ namespace ImGui
             {
                 if( *p == '<' )
                 {
-                    const char* close = (const char*)memchr( p, '>', end - p );
+                    const char* close = (const char*)memchr( p, '>', static_cast<size_t>( end - p ) );
                     if( close && close < end )
                     {
                         p = close + 1;
@@ -2484,6 +3602,61 @@ namespace ImGui
             return true;
         }
 
+        inline bool IsSuppressedTooltipValue( const std::string& val )
+        {
+            return StrCaseEqual( val, "off" ) ||
+                   StrCaseEqual( val, "false" ) ||
+                   StrCaseEqual( val, "none" ) ||
+                   StrCaseEqual( val, "0" );
+        }
+
+        inline bool IsEnabledTooltipValue( const std::string& val )
+        {
+            return StrCaseEqual( val, "on" ) ||
+                   StrCaseEqual( val, "true" ) ||
+                   StrCaseEqual( val, "auto" ) ||
+                   StrCaseEqual( val, "default" ) ||
+                   StrCaseEqual( val, "1" );
+        }
+
+        inline bool TryParseIndexedTooltipKey( const std::string& key, int& out_col_idx )
+        {
+            // Supports 0-based column tooltip keys:
+            // tip0, tooltip0, tip-0, tooltip-0, col0-tooltip, col0_tooltip, header0-tooltip, header0_tooltip
+            std::string num_str;
+            if( key.rfind( "tooltip-", 0 ) == 0 || key.rfind( "tooltip_", 0 ) == 0 )
+                num_str = key.substr( 8 );
+            else if( key.rfind( "tooltip", 0 ) == 0 && key.size() > 7 )
+                num_str = key.substr( 7 );
+            else if( key.rfind( "tip-", 0 ) == 0 || key.rfind( "tip_", 0 ) == 0 )
+                num_str = key.substr( 4 );
+            else if( key.rfind( "tip", 0 ) == 0 && key.size() > 3 )
+                num_str = key.substr( 3 );
+            else if( key.rfind( "col", 0 ) == 0 || key.rfind( "header", 0 ) == 0 )
+            {
+                size_t prefix_len = ( key.rfind( "header", 0 ) == 0 ) ? 6 : 3;
+                size_t dash = key.find_first_of( "-_", prefix_len );
+                if( dash != std::string::npos && dash > prefix_len )
+                {
+                    std::string suffix = key.substr( dash + 1 );
+                    if( suffix == "tooltip" || suffix == "tip" )
+                    {
+                        num_str = key.substr( prefix_len, dash - prefix_len );
+                    }
+                }
+            }
+
+            if( num_str.empty() ) return false;
+            for( size_t i = 0; i < num_str.size(); ++i )
+            {
+                if( !isdigit( (unsigned char)num_str[i] ) ) return false;
+            }
+            int idx = atoi( num_str.c_str() );
+            if( idx < 0 || idx >= 64 ) return false;
+            out_col_idx = idx;
+            return true;
+        }
+
         struct MarkdownTableMetadata
         {
             // Author baseline preset (<!-- table-preset: ... -->)
@@ -2493,6 +3666,12 @@ namespace ImGui
             int                 presetSortDir = 0;
             std::string         presetSortColName;
             std::vector<float>  presetColWidths;
+            bool                enableTooltips = true;
+            bool                enableHeaderTooltips = true;
+            bool                enableSortTooltips = true;
+            bool                enableResizeTooltips = true;
+            std::string         gripTooltip;
+            std::vector<std::string> colHeaderTooltips;
 
             // User active / saved state (<!-- table-state: ... --> or <!-- table: ... -->)
             bool                hasState = false;
@@ -2548,9 +3727,19 @@ namespace ImGui
                     if( p < end && ( *p == '"' || *p == '\'' ) )
                     {
                         char q = *p++;
-                        const char* v_start = p;
-                        while( p < end && *p != q ) ++p;
-                        val.assign( v_start, (size_t)( p - v_start ) );
+                        val.clear();
+                        while( p < end && *p != q )
+                        {
+                            if( *p == '\\' && p + 1 < end )
+                            {
+                                char nxt = *( p + 1 );
+                                if( nxt == 'n' )       { val.push_back( '\n' ); p += 2; continue; }
+                                else if( nxt == 't' )  { val.push_back( '\t' ); p += 2; continue; }
+                                else if( nxt == q )    { val.push_back( q );    p += 2; continue; }
+                                else if( nxt == '\\' ) { val.push_back( '\\' ); p += 2; continue; }
+                            }
+                            val.push_back( *p++ );
+                        }
                         if( p < end && *p == q ) ++p;
                     }
                     else
@@ -2613,7 +3802,7 @@ namespace ImGui
                                 target_sort_col = idx;
                                 if( idx >= 0 && (size_t)idx < headers.size() )
                                 {
-                                    target_col_name = GetCellPlainText( headers[idx] );
+                                    target_col_name = GetCellPlainText( headers[static_cast<size_t>( idx )] );
                                 }
                             }
                             else
@@ -2668,6 +3857,114 @@ namespace ImGui
                 else if( key == "user" || key == "state" )
                 {
                     meta.hasState = true;
+                }
+                else if( key == "tooltips" || key == "tooltip" )
+                {
+                    if( StrCaseEqual( val, "headers-only" ) || StrCaseEqual( val, "headers_only" ) || StrCaseEqual( val, "headers" ) )
+                    {
+                        meta.enableTooltips = true;
+                        meta.enableHeaderTooltips = true;
+                        meta.enableResizeTooltips = false;
+                    }
+                    else if( val.empty() || IsEnabledTooltipValue( val ) )
+                    {
+                        meta.enableTooltips = true;
+                    }
+                    else if( IsSuppressedTooltipValue( val ) )
+                    {
+                        meta.enableTooltips = false;
+                    }
+                }
+                else if( key == "notooltips" || key == "no-tooltips" || key == "no_tooltips" )
+                {
+                    meta.enableTooltips = false;
+                }
+                else if( key == "sort-tooltips" || key == "sort_tooltips" )
+                {
+                    if( val.empty() || IsEnabledTooltipValue( val ) )
+                        meta.enableSortTooltips = true;
+                    else if( IsSuppressedTooltipValue( val ) )
+                        meta.enableSortTooltips = false;
+                }
+                else if( key == "nosorttooltips" || key == "no-sort-tooltips" || key == "no_sort_tooltips" )
+                {
+                    meta.enableSortTooltips = false;
+                }
+                else if( key == "resize-tooltips" || key == "resize_tooltips" )
+                {
+                    if( val.empty() || IsEnabledTooltipValue( val ) )
+                        meta.enableResizeTooltips = true;
+                    else if( IsSuppressedTooltipValue( val ) )
+                        meta.enableResizeTooltips = false;
+                }
+                else if( key == "noresizetooltips" || key == "no-resize-tooltips" || key == "no_resize_tooltips" )
+                {
+                    meta.enableResizeTooltips = false;
+                }
+                else if( key == "grip-tooltip" || key == "grip_tooltip" || key == "grip-tip" || key == "grip_tip" )
+                {
+                    meta.gripTooltip = val;
+                }
+                else if( key == "col-tooltips" || key == "col_tooltips" || key == "header-tooltips" || key == "header_tooltips" )
+                {
+                    if( val.find( '|' ) == std::string::npos && IsSuppressedTooltipValue( val ) )
+                    {
+                        meta.enableHeaderTooltips = false;
+                    }
+                    else if( val.find( '|' ) == std::string::npos && IsEnabledTooltipValue( val ) )
+                    {
+                        meta.enableHeaderTooltips = true;
+                    }
+                    else
+                    {
+                        auto trimSeg = []( std::string& s ) {
+                            size_t b = 0;
+                            while( b < s.size() && ( s[b] == ' ' || s[b] == '\t' ) ) ++b;
+                            size_t e = s.size();
+                            while( e > b && ( s[e - 1] == ' ' || s[e - 1] == '\t' ) ) --e;
+                            if( b > 0 || e < s.size() ) s = s.substr( b, e - b );
+                        };
+                        size_t col_i = 0;
+                        std::string cur_seg;
+                        for( size_t i = 0; i < val.size(); ++i )
+                        {
+                            if( val[i] == '\\' && i + 1 < val.size() && val[i + 1] == '|' )
+                            {
+                                cur_seg.push_back( '|' );
+                                ++i;
+                            }
+                            else if( val[i] == '|' )
+                            {
+                                trimSeg( cur_seg );
+                                if( meta.colHeaderTooltips.size() <= col_i )
+                                    meta.colHeaderTooltips.resize( col_i + 1 );
+                                meta.colHeaderTooltips[col_i] = cur_seg;
+                                cur_seg.clear();
+                                ++col_i;
+                            }
+                            else
+                            {
+                                cur_seg.push_back( val[i] );
+                            }
+                        }
+                        if( !val.empty() || col_i > 0 )
+                        {
+                            trimSeg( cur_seg );
+                            if( meta.colHeaderTooltips.size() <= col_i )
+                                meta.colHeaderTooltips.resize( col_i + 1 );
+                            meta.colHeaderTooltips[col_i] = cur_seg;
+                        }
+                    }
+                }
+                else
+                {
+                    int col_tip_idx = -1;
+                    if( TryParseIndexedTooltipKey( key, col_tip_idx ) && col_tip_idx >= 0 )
+                    {
+                        if( meta.colHeaderTooltips.size() <= (size_t)col_tip_idx )
+                            meta.colHeaderTooltips.resize( (size_t)col_tip_idx + 1 );
+                        meta.colHeaderTooltips[(size_t)col_tip_idx] = val;
+                    }
                 }
             }
         }
@@ -2759,8 +4056,13 @@ namespace ImGui
                 }
                 char first_c = ( cur_line_start + lead_sp < cur_line_end ) ? md[cur_line_start + lead_sp] : '\0';
 
-                // Heading or code fence interrupts table
+                // Heading, code fence, or HTML comment block interrupts table rows
                 if( first_c == '#' || first_c == '`' || first_c == '~' )
+                {
+                    break;
+                }
+                if( cur_line_start + lead_sp + 4 <= cur_line_end &&
+                    strncmp( md + cur_line_start + lead_sp, "<!--", 4 ) == 0 )
                 {
                     break;
                 }
@@ -3223,7 +4525,7 @@ namespace ImGui
             st.sortDirection = active_sort_dir;
             if( active_sort_col >= 0 && (size_t)active_sort_col < headers.size() )
             {
-                st.sortColumnName = TableDetail::GetCellPlainText( headers[active_sort_col] );
+                st.sortColumnName = TableDetail::GetCellPlainText( headers[static_cast<size_t>( active_sort_col )] );
             }
             st.hasPreset = metadata.hasPreset;
             bool custom_cols = ImGui::GetStateStorage()->GetBool( col_custom_key, false );
@@ -3273,7 +4575,12 @@ namespace ImGui
                 ImGui::TableUpdateColumnsWeightFromWidth( table );
             }
 
-            // 2. Submit Header Row (with interactive sort click, hand cursor, and visual sort indicators)
+            const bool allow_table_tooltips  = mdConfig_.enableTableTooltips && metadata.enableTooltips;
+            const bool allow_header_tooltips = allow_table_tooltips && metadata.enableHeaderTooltips;
+            const bool allow_sort_tooltips   = allow_header_tooltips && metadata.enableSortTooltips;
+            const bool allow_resize_tooltips = allow_table_tooltips && metadata.enableResizeTooltips;
+
+            // 2. Submit Header Row (with interactive sort click, hand cursor, delayed tooltips, and visual sort indicators)
             float header_h = ImMax( ImGui::GetFrameHeight(), ImGui::GetFontSize() + ImGui::GetStyle().CellPadding.y * 2.0f );
             ImGui::TableNextRow( ImGuiTableRowFlags_Headers, header_h );
 
@@ -3281,6 +4588,7 @@ namespace ImGui
             {
                 if( !ImGui::TableSetColumnIndex( (int)col ) ) continue;
 
+                TableCell h_cell = ( col < headers.size() ) ? headers[col] : TableCell();
                 ImGuiTableColumn* column = ( table && (int)col < table->ColumnsCount ) ? &table->Columns[(int)col] : nullptr;
                 bool is_sortable = ( ( flags & ImGuiTableFlags_Sortable ) && column && !( column->Flags & ImGuiTableColumnFlags_NoSort ) );
 
@@ -3300,13 +4608,14 @@ namespace ImGui
 #endif
                     bool hovered = false, held = false;
                     bool pressed = ImGui::ButtonBehavior( cell_r, header_id, &hovered, &held, ImGuiButtonFlags_AllowOverlap );
+                    const bool border_active = ( table->HoveredColumnBorder != -1 || table->ResizedColumn != -1 );
 
-                    if( hovered )
+                    if( hovered && !border_active )
                     {
                         ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
                     }
 
-                    if( pressed && table->ReorderColumn != (int)col )
+                    if( pressed && table->ReorderColumn != (int)col && !border_active )
                     {
                         if( active_sort_col != (int)col )
                         {
@@ -3335,7 +4644,44 @@ namespace ImGui
                         sort_changed = true;
                     }
 
-                    if( held || hovered )
+                    if( allow_header_tooltips )
+                    {
+                        const std::string& custom_tip = ( col < metadata.colHeaderTooltips.size() )
+                            ? metadata.colHeaderTooltips[col]
+                            : std::string();
+                        if( !TableDetail::IsSuppressedTooltipValue( custom_tip ) )
+                        {
+                            std::string tip;
+                            if( !custom_tip.empty() )
+                            {
+                                tip = custom_tip;
+                            }
+                            else if( allow_sort_tooltips )
+                            {
+                                std::string col_label = TableDetail::GetCellPlainText( h_cell );
+                                if( col_label.empty() ) col_label = "column";
+                                if( active_sort_col == (int)col && active_sort_dir == (int)ImGuiSortDirection_Ascending )
+                                {
+                                    tip = "Sort **" + col_label + "** in descending order (Z to A)";
+                                }
+                                else if( active_sort_col == (int)col && active_sort_dir == (int)ImGuiSortDirection_Descending )
+                                {
+                                    tip = "Clear sort on **" + col_label + "** (restore default order)";
+                                }
+                                else
+                                {
+                                    tip = "Sort table by **" + col_label + "** (A to Z)";
+                                }
+                            }
+                            if( !tip.empty() )
+                            {
+                                bool header_tt_hovered = hovered && !held && !pressed && !border_active && table->ReorderColumn == -1;
+                                MarkdownDetail::ShowTableTooltip( mdConfig_, header_id, header_tt_hovered, tip.c_str(), pressed );
+                            }
+                        }
+                    }
+
+                    if( ( held || hovered ) && !border_active )
                     {
                         ImU32 col_bg = ImGui::GetColorU32( held ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered );
                         ImGui::TableSetBgColor( ImGuiTableBgTarget_CellBg, col_bg, (int)col );
@@ -3345,8 +4691,30 @@ namespace ImGui
                     column->SortOrder = ( (int)col == active_sort_col ) ? 0 : -1;
                     column->SortDirection = ( (int)col == active_sort_col ) ? (ImU8)active_sort_dir : (ImU8)ImGuiSortDirection_None;
                 }
+                else if( table && allow_header_tooltips && col < metadata.colHeaderTooltips.size() )
+                {
+                    // Non-sortable tables still honor explicit per-column custom header tooltips (passive hover, no Hand cursor/click)
+                    const std::string& custom_tip = metadata.colHeaderTooltips[col];
+                    if( !custom_tip.empty() && !TableDetail::IsSuppressedTooltipValue( custom_tip ) )
+                    {
+                        ImRect cell_r = ImGui::TableGetCellBgRect( table, (int)col );
+                        if( cell_r.Max.y <= cell_r.Min.y )
+                        {
+                            cell_r.Max.y = cell_r.Min.y + header_h;
+                        }
+                        ImGuiID header_id = ImGui::GetID( (const void*)(intptr_t)col );
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18300
+                        ImGui::ItemAdd( cell_r, header_id, NULL );
+#else
+                        ImGui::ItemAdd( cell_r, header_id, NULL, ImGuiItemFlags_NoNav );
+#endif
+                        const bool border_active = ( table->HoveredColumnBorder != -1 || table->ResizedColumn != -1 );
+                        const bool hdr_hovered = ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenBlockedByActiveItem ) &&
+                                                 !border_active && !ImGui::IsMouseDown( 0 ) && table->ReorderColumn == -1;
+                        MarkdownDetail::ShowTableTooltip( mdConfig_, header_id, hdr_hovered, custom_tip.c_str(), false );
+                    }
+                }
 
-                TableCell h_cell = ( col < headers.size() ) ? headers[col] : TableCell();
                 RenderTableCell( h_cell, alignments[col], true, mdConfig_ );
 
                 // Draw sort indicator arrow if this column is sorted
@@ -3380,8 +4748,8 @@ namespace ImGui
                     [&]( size_t a_idx, size_t b_idx ) -> bool {
                         const std::vector<TableCell>& rA = rows[a_idx];
                         const std::vector<TableCell>& rB = rows[b_idx];
-                        TableCell cA = ( (size_t)active_sort_col < rA.size() ) ? rA[active_sort_col] : TableCell();
-                        TableCell cB = ( (size_t)active_sort_col < rB.size() ) ? rB[active_sort_col] : TableCell();
+                        TableCell cA = ( active_sort_col >= 0 && static_cast<size_t>( active_sort_col ) < rA.size() ) ? rA[static_cast<size_t>( active_sort_col )] : TableCell();
+                        TableCell cB = ( active_sort_col >= 0 && static_cast<size_t>( active_sort_col ) < rB.size() ) ? rB[static_cast<size_t>( active_sort_col )] : TableCell();
 
                         int cmp = TableDetail::CompareCells( cA, cB );
                         if( active_sort_dir == (int)ImGuiSortDirection_Descending )
@@ -3435,6 +4803,32 @@ namespace ImGui
                 fire_state_callback( true );
             }
 
+            // Internal column resize separator tooltips & double-click auto-fit sync
+            if( table && ( flags & ImGuiTableFlags_Resizable ) && num_cols > 1 )
+            {
+                for( int col_n = 0; col_n + 1 < (int)num_cols && col_n < table->ColumnsCount; ++col_n )
+                {
+                    ImGuiTableColumn* sep_col = &table->Columns[col_n];
+                    if( sep_col->Flags & ImGuiTableColumnFlags_NoResize ) continue;
+
+                    if( table->HoveredColumnBorder == col_n && ImGui::IsMouseDoubleClicked( 0 ) )
+                    {
+                        ImGui::GetStateStorage()->SetFloat( header_hash + 100 + (ImGuiID)col_n, 0.0f );
+                    }
+
+                    if( allow_resize_tooltips )
+                    {
+                        ImGuiID sep_id = ImGui::TableGetColumnResizeID( table, col_n );
+                        bool sep_hovered = ( table->HoveredColumnBorder == col_n ) && ( table->ResizedColumn == -1 ) && !ImGui::IsMouseDown( 0 );
+                        bool sep_clicked = ( table->ResizedColumn == col_n ) || ( table->HoveredColumnBorder == col_n && ImGui::IsMouseClicked( 0 ) );
+                        std::string col_label = ( (size_t)col_n < headers.size() ) ? TableDetail::GetCellPlainText( headers[(size_t)col_n] ) : std::string();
+                        if( col_label.empty() ) col_label = "column";
+                        std::string sep_tip = "Drag to resize **" + col_label + "** column\nDouble-click to auto-fit";
+                        MarkdownDetail::ShowTableTooltip( mdConfig_, sep_id, sep_hovered, sep_tip.c_str(), sep_clicked );
+                    }
+                }
+            }
+
             ImGui::EndTable();
 
             // 5. Rightmost Border Resize Grip: allows expanding/contracting total table width
@@ -3446,7 +4840,9 @@ namespace ImGui
                 const float hit_half_w = 4.0f * scale;
 
                 ImRect grip_r( right_x - hit_half_w, top_y, right_x + hit_half_w, bot_y );
-                ImGuiID grip_id = ImGui::GetID( "##md_table_right_resize_grip" );
+                char grip_id_str[80];
+                snprintf( grip_id_str, sizeof(grip_id_str), "##md_table_right_resize_grip_%08x_%d", (unsigned int)header_hash, (int)table_idx );
+                ImGuiID grip_id = ImGui::GetID( grip_id_str );
 
 #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18300
                 ImGui::ItemAdd( grip_r, grip_id, NULL );
@@ -3571,6 +4967,36 @@ namespace ImGui
                     ImU32 line_col = ImGui::GetColorU32( ( grip_held && !is_resetting ) ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered );
                     ImGui::GetWindowDrawList()->AddLine( ImVec2( right_x, top_y ), ImVec2( right_x, bot_y ), line_col, 2.0f * scale );
                 }
+
+                if( allow_resize_tooltips && !TableDetail::IsSuppressedTooltipValue( metadata.gripTooltip ) )
+                {
+                    const bool has_layout_preset = metadata.hasPreset && ( metadata.presetWidth > 0.0f || !metadata.presetColWidths.empty() );
+                    const float cur_w_now  = ImGui::GetStateStorage()->GetFloat( width_key, preset_norm_w );
+                    const float last_w_now = ImGui::GetStateStorage()->GetFloat( last_width_key, 0.0f );
+                    const char* grip_tip = nullptr;
+                    if( !metadata.gripTooltip.empty() )
+                    {
+                        grip_tip = metadata.gripTooltip.c_str();
+                    }
+                    else if( std::fabs( cur_w_now - preset_norm_w ) > 0.1f )
+                    {
+                        grip_tip = has_layout_preset
+                            ? "Drag to resize table width\nDouble-click to reset to **preset layout**"
+                            : "Drag to resize table width\nDouble-click to reset to **auto-fit layout**";
+                    }
+                    else if( last_w_now > 0.0f && std::fabs( last_w_now - preset_norm_w ) > 0.1f )
+                    {
+                        grip_tip = "Drag to resize table width\nDouble-click to restore **custom layout**";
+                    }
+                    else
+                    {
+                        grip_tip = has_layout_preset
+                            ? "Drag to resize table width\nDouble-click after resizing to toggle **preset layout**"
+                            : "Drag to resize table width\nDouble-click after resizing to toggle **auto-fit layout**";
+                    }
+                    bool grip_tt_hovered = grip_hovered && !grip_held && !is_resetting && !ImGui::IsMouseDown( 0 );
+                    MarkdownDetail::ShowTableTooltip( mdConfig_, grip_id, grip_tt_hovered, grip_tip, grip_pressed || grip_held );
+                }
             }
         }
 
@@ -3588,12 +5014,1148 @@ namespace ImGui
         TableDetail::MarkdownTableMetadata dummy_meta;
         RenderTableBlock( headers, alignments, rows, dummy_meta, mdConfig_, table_idx );
     }
+
+    inline void GetActiveMarkdownLightboxCloseRect( ImVec2* out_min, ImVec2* out_max )
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        if( st.openFrame == ImGui::GetFrameCount() ) {
+            if( out_min ) *out_min = st.closeButtonMin;
+            if( out_max ) *out_max = st.closeButtonMax;
+        } else {
+            if( out_min ) *out_min = ImVec2( 0.0f, 0.0f );
+            if( out_max ) *out_max = ImVec2( 0.0f, 0.0f );
+        }
+    }
+
+    inline void GetActiveMarkdownLightboxImageRect( ImVec2* out_min, ImVec2* out_max )
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        if( st.openFrame == ImGui::GetFrameCount() ) {
+            if( out_min ) *out_min = st.lightboxImageMin;
+            if( out_max ) *out_max = st.lightboxImageMax;
+        } else {
+            if( out_min ) *out_min = ImVec2( 0.0f, 0.0f );
+            if( out_max ) *out_max = ImVec2( 0.0f, 0.0f );
+        }
+    }
+
+    inline bool GetActiveMarkdownLightboxCaptionPlateRect( ImVec2* out_min, ImVec2* out_max )
+    {
+        const MarkdownDetail::LightboxTelemetryState& st = MarkdownDetail::GetLightboxTelemetryState();
+        if( st.openFrame == ImGui::GetFrameCount() && st.hasLightboxCaption ) {
+            if( out_min ) *out_min = st.lightboxCaptionPlateMin;
+            if( out_max ) *out_max = st.lightboxCaptionPlateMax;
+            return true;
+        }
+        if( out_min ) *out_min = ImVec2( 0.0f, 0.0f );
+        if( out_max ) *out_max = ImVec2( 0.0f, 0.0f );
+        return false;
+    }
+
+    namespace MarkdownDetail
+    {
+        struct ScopedCaptionTypography
+        {
+            ImGuiWindow* win = nullptr;
+            float        prevRawWinScale = 1.0f;
+            float        prevClampOverride = 0.0f;
+            bool         pushedCapFont = false;
+            bool         changedWinScale = false;
+
+            ScopedCaptionTypography( const MarkdownConfig& srcCfg, MarkdownConfig& outCapCfg )
+            {
+                outCapCfg = srcCfg;
+                outCapCfg.showImageCaptions = false;
+                outCapCfg.enableImageLightbox = false;
+                outCapCfg.h1Font = nullptr;
+                outCapCfg.h2Font = nullptr;
+                outCapCfg.h3Font = nullptr;
+                for( int hi = 0; hi < MarkdownConfig::NUMHEADINGS; ++hi ) {
+                    outCapCfg.headingFormats[hi].font = nullptr;
+                    outCapCfg.headingFormats[hi].separator = false;
+                }
+
+                win = ImGui::GetCurrentWindow();
+                if( win ) {
+                    prevRawWinScale = win->FontWindowScale;
+                }
+                prevClampOverride = GetActiveCaptionFontSizeOverride();
+
+                ImFont* reg_font = srcCfg.regularFont ? srcCfg.regularFont : ImGui::GetFont();
+                ImFont* cap_font = srcCfg.captionFont
+                                       ? srcCfg.captionFont
+                                       : ( GetCaptionFontResolver() ? GetCaptionFontResolver()() : nullptr );
+
+                if( !srcCfg.captionFont && cap_font && reg_font ) {
+                    const float cap_nat = GetNativeFontPixelSize( cap_font );
+                    const float reg_nat = GetNativeFontPixelSize( reg_font );
+                    if( cap_font == reg_font || ( cap_nat > 0.0f && reg_nat > 0.0f && cap_nat >= reg_nat - 0.1f ) ) {
+                        cap_font = nullptr;
+                    }
+                }
+
+                if( cap_font ) {
+                    const float cap_nat = GetNativeFontPixelSize( cap_font );
+                    if( cap_nat > 0.0f ) {
+                        GetActiveCaptionFontSizeOverride() = cap_nat;
+                    }
+                    PushMarkdownFont( cap_font );
+                    pushedCapFont = true;
+                    outCapCfg.regularFont = cap_font;
+                    outCapCfg.captionFont = cap_font;
+#if !defined(IMGUI_VERSION_NUM) || (IMGUI_VERSION_NUM < 19200)
+                    if( cap_nat > 0.0f ) {
+                        auto fitOrClear = [&]( ImFont*& slot ) {
+                            if( slot && GetNativeFontPixelSize( slot ) > cap_nat + 0.5f ) {
+                                slot = nullptr;
+                            }
+                        };
+                        fitOrClear( outCapCfg.boldFont );
+                        fitOrClear( outCapCfg.italicFont );
+                        fitOrClear( outCapCfg.boldItalicFont );
+                        fitOrClear( outCapCfg.monoFont );
+                    }
+#endif
+                } else {
+                    const float reg_nat = GetNativeFontPixelSize( reg_font );
+                    if( reg_nat > 0.0f ) {
+                        GetActiveCaptionFontSizeOverride() = reg_nat;
+                    }
+#if !defined(IMGUI_VERSION_NUM) || (IMGUI_VERSION_NUM < 19200)
+                    if( reg_nat > 0.0f ) {
+                        auto fitOrClear = [&]( ImFont*& slot ) {
+                            if( slot && GetNativeFontPixelSize( slot ) > reg_nat + 0.5f ) {
+                                slot = nullptr;
+                            }
+                        };
+                        fitOrClear( outCapCfg.boldFont );
+                        fitOrClear( outCapCfg.italicFont );
+                        fitOrClear( outCapCfg.boldItalicFont );
+                        fitOrClear( outCapCfg.monoFont );
+                    }
+#endif
+                    if( win ) {
+                        const float eff_scale = ImGui::GetFontScale( false );
+                        ImGui::ImGeeCompat::SetWindowFontScale( eff_scale * 0.875f );
+                        changedWinScale = true;
+                    }
+                }
+            }
+
+            ~ScopedCaptionTypography()
+            {
+                if( pushedCapFont ) {
+                    ImGui::PopFont();
+                }
+                if( changedWinScale && win ) {
+                    ImGui::ImGeeCompat::SetWindowFontScale( prevRawWinScale );
+                }
+                GetActiveCaptionFontSizeOverride() = prevClampOverride;
+            }
+        };
+
+        inline float MeasureCaptionWidthFallback( const char* text, size_t len, const MarkdownConfig& cfg )
+        {
+            if( !text || len == 0 ) return 0.0f;
+            if( GetMeasureInlineWidthFn() ) {
+                return GetMeasureInlineWidthFn()( text, len, &cfg );
+            }
+            TableCell cell;
+            cell.start = text;
+            cell.end = text + len;
+            return TableDetail::CalcCellVisualWidth( cell, false, cfg );
+        }
+
+        inline void RenderCaptionInlineMarkdown( const char* text, size_t len, const MarkdownConfig& cfg )
+        {
+            if( !text || len == 0 ) return;
+            ScopedSuspendFloatScope suspend_floats;
+            if( GetRenderInlineCaptionFn() ) {
+                GetRenderInlineCaptionFn()( text, len, &cfg );
+                return;
+            }
+            Markdown::Render( text, len, cfg );
+        }
+
+        inline std::string CleanDisplayImageUrl( const char* raw_url, int raw_len )
+        {
+            if( !raw_url || raw_len <= 0 ) return std::string();
+            std::string s( raw_url, (size_t)raw_len );
+            size_t src_pos = s.find( "src=" );
+            if( src_pos != std::string::npos && ( src_pos == 0 || s[src_pos - 1] == ' ' || s[src_pos - 1] == '\t' ) ) {
+                std::string sub = s.substr( src_pos + 4 );
+                if( !sub.empty() && ( sub.front() == '"' || sub.front() == '\'' ) ) {
+                    char q = sub.front();
+                    sub.erase( 0, 1 );
+                    size_t qe = sub.find( q );
+                    if( qe != std::string::npos ) sub.erase( qe );
+                } else {
+                    size_t sp = sub.find_first_of( " \t/>" );
+                    if( sp != std::string::npos ) sub.erase( sp );
+                }
+                return sub;
+            }
+            size_t st = 0;
+            while( st < s.size() && ( s[st] == ' ' || s[st] == '\t' ) ) ++st;
+            if( st < s.size() && s[st] == '<' ) ++st;
+            size_t en = st;
+            while( en < s.size() && s[en] != ' ' && s[en] != '\t' && s[en] != '>' && s[en] != '{' ) ++en;
+            return s.substr( st, en - st );
+        }
+
+        struct MarkdownImageRenderResult
+        {
+            bool   drawnImage = false;
+            bool   isBlockFigure = false;
+            ImVec2 imageRectMin = ImVec2( 0.0f, 0.0f );
+            ImVec2 imageRectMax = ImVec2( 0.0f, 0.0f );
+        };
+
+        inline MarkdownImageRenderResult RenderMarkdownImageElement(
+            const MarkdownConfig& mdConfig_,
+            const MarkdownImageData& imageData,
+            const char* alt_ptr,
+            int alt_len,
+            const char* raw_url_ptr,
+            int raw_url_len,
+            bool allow_link_callback )
+        {
+            MarkdownImageRenderResult res;
+
+            std::string effective_alt = ( alt_ptr && alt_len > 0 )
+                                            ? std::string( alt_ptr, (size_t)alt_len )
+                                            : imageData.altOverride;
+            std::string caption_text = !imageData.customCaption.empty()
+                                           ? imageData.customCaption
+                                           : effective_alt;
+
+            bool show_caption = false;
+            if( imageData.captionMode < 0 ) {
+                show_caption = false;
+            } else if( imageData.captionMode > 0 ) {
+                show_caption = !caption_text.empty();
+            } else if( mdConfig_.showImageCaptions ) {
+                show_caption = !caption_text.empty();
+            }
+
+            const bool explicit_lightbox = ( imageData.lightboxMode > 0 );
+            const bool suppressed_lightbox = ( imageData.lightboxMode < 0 );
+            MarkdownLinkCallback* linkCb = mdConfig_.linkCallback ? mdConfig_.linkCallback : GetDefaultMarkdownLinkCallback();
+            const bool has_link_cb = ( allow_link_callback && imageData.useLinkCallback && linkCb != nullptr );
+
+            bool use_lightbox = false;
+            if( !suppressed_lightbox ) {
+                if( explicit_lightbox ) {
+                    use_lightbox = true;
+                } else if( mdConfig_.enableImageLightbox && !imageData.useLinkCallback ) {
+                    use_lightbox = true;
+                }
+            }
+
+            ImGuiWindow* cur_win = ImGui::GetCurrentWindow();
+            const unsigned int img_ordinal = NextWindowImageOrdinal( cur_win );
+            ImGuiID content_hash = 0x811C9DC5u;
+            if( raw_url_ptr && raw_url_len > 0 ) {
+                content_hash = ImHashData( raw_url_ptr, (size_t)raw_url_len, content_hash );
+            }
+            if( !effective_alt.empty() ) {
+                content_hash = ImHashData( effective_alt.c_str(), effective_alt.size(), content_hash );
+            }
+
+            char popup_str_id[80];
+            std::snprintf( popup_str_id, sizeof(popup_str_id), "##imgee_md_lb_%u_%08x", img_ordinal, (unsigned int)content_hash );
+            char tip_str_id[80];
+            std::snprintf( tip_str_id, sizeof(tip_str_id), "##imgee_md_imgtip_%u_%08x", img_ordinal, (unsigned int)content_hash );
+            char thumb_btn_str_id[80];
+            std::snprintf( thumb_btn_str_id, sizeof(thumb_btn_str_id), "##imgee_md_imgbtn_%u_%08x", img_ordinal, (unsigned int)content_hash );
+            const ImGuiID popup_id = ImGui::GetID( popup_str_id );
+            const ImGuiID tip_id = ImGui::GetID( tip_str_id );
+            const ImGuiID thumb_btn_id = ImGui::GetID( thumb_btn_str_id );
+
+            if( !imageData.isValid ) {
+                if( use_lightbox ) {
+                    ShowImageLightboxTooltip( mdConfig_, tip_id, false, "Click to enlarge", false );
+                }
+                std::string disp = CleanDisplayImageUrl( raw_url_ptr, raw_url_len );
+                if( imageData.isLoading ) {
+                    ImGui::TextDisabled( "( Loading %s... )", disp.c_str() );
+                } else {
+                    ImGui::Text( "( Image %s not loaded )", disp.c_str() );
+                }
+                return res;
+            }
+
+            const bool parent_aligned = GetActiveFullLineWidthContext().parentAligned;
+            FloatLayoutScope* float_scope = GetActiveFloatScope();
+            MarkdownImageFloat effective_float = ( !parent_aligned && float_scope != nullptr )
+                                                     ? imageData.floatMode
+                                                     : MarkdownImageFloat::None;
+
+            const float full_avail_w = ResolveFullLineAvailWidth( &mdConfig_ );
+            ImVec2 render_size = imageData.size;
+            if( full_avail_w > 1.0f && render_size.x > full_avail_w ) {
+                const float clamp_s = full_avail_w / render_size.x;
+                render_size.x = full_avail_w;
+                render_size.y = std::round( render_size.y * clamp_s );
+            }
+            if( render_size.x < 1.0f ) render_size.x = 1.0f;
+            if( render_size.y < 1.0f ) render_size.y = 1.0f;
+
+            float vis_scale = ImGui::GetVisualScale();
+            if( vis_scale <= 0.0f ) vis_scale = 1.0f;
+            const float float_h_gap = ( imageData.floatGapX >= 0.0f ) ? imageData.floatGapX : std::round( 12.0f * vis_scale );
+            const float float_v_gap = ( imageData.floatGapY >= 0.0f ) ? imageData.floatGapY : std::round( 6.0f * vis_scale );
+            const float min_readable_text_w = std::round( 90.0f * vis_scale );
+
+            if( effective_float != MarkdownImageFloat::None ) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18900)
+                if( cur_win && cur_win->DC.IsSameLine ) {
+                    ImGui::NewLine();
+                }
+#endif
+                // Responsive narrow-viewport fallback: if container is too narrow to leave a readable
+                // text column beside this image, clear active floats and render as a standard block figure!
+                if( full_avail_w > 1.0f && ( full_avail_w - ( render_size.x + float_h_gap ) ) < min_readable_text_w ) {
+                    ClearActiveFloats();
+                    effective_float = MarkdownImageFloat::None;
+                }
+            }
+
+            float float_top_y = 0.0f;
+            float margin_left_screen_x = ImGui::GetCursorScreenPos().x;
+
+            if( effective_float != MarkdownImageFloat::None && float_scope != nullptr ) {
+                res.isBlockFigure = true;
+                float_top_y = ImGui::GetCursorScreenPos().y;
+                float left_in = 0.0f, right_in = 0.0f;
+                if( QueryFloatBandAtY( float_top_y, render_size.y, left_in, right_in ) ) {
+                    const float band_w = ( float_scope->containerRightX - float_scope->containerLeftX ) - left_in - right_in;
+                    if( ( band_w - ( render_size.x + float_h_gap ) ) < min_readable_text_w ) {
+                        // Stack below conflicting active floats when horizontal room is exhausted
+                        ClearActiveFloats();
+                        float_top_y = ImGui::GetCursorScreenPos().y;
+                        left_in = 0.0f;
+                        right_in = 0.0f;
+                        QueryFloatBandAtY( float_top_y, render_size.y, left_in, right_in );
+                    }
+                }
+
+                margin_left_screen_x = float_scope->containerLeftX;
+                const float band_left_x = float_scope->containerLeftX + left_in;
+                const float band_right_x = float_scope->containerRightX - right_in;
+                const float fig_x = ( effective_float == MarkdownImageFloat::Right )
+                                        ? std::round( band_right_x - render_size.x )
+                                        : std::round( band_left_x );
+                ImGui::SetCursorScreenPos( ImVec2( fig_x, float_top_y ) );
+            } else {
+                const bool has_explicit_align = ( imageData.align != MarkdownImageAlign::None );
+                res.isBlockFigure = has_explicit_align || show_caption || ( imageData.floatMode != MarkdownImageFloat::None );
+
+                if( !parent_aligned && ( imageData.align == MarkdownImageAlign::Center || imageData.align == MarkdownImageAlign::Right ) ) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18900)
+                    if( cur_win && cur_win->DC.IsSameLine ) {
+                        ImGui::NewLine();
+                    }
+#endif
+                }
+                margin_left_screen_x = ImGui::GetCursorScreenPos().x;
+
+                if( !parent_aligned ) {
+                    float offset_x = 0.0f;
+                    if( imageData.align == MarkdownImageAlign::Center && full_avail_w > render_size.x ) {
+                        offset_x = std::round( ( full_avail_w - render_size.x ) * 0.5f );
+                    } else if( imageData.align == MarkdownImageAlign::Right && full_avail_w > render_size.x ) {
+                        offset_x = std::round( full_avail_w - render_size.x );
+                    }
+                    if( offset_x > 0.0f ) {
+                        ImGui::SetCursorPosX( ImGui::GetCursorPosX() + offset_x );
+                    }
+                }
+            }
+
+            if( show_caption ) {
+                ImGui::BeginGroup();
+            }
+
+            ImGui::ImGeeCompat::Image( imageData.user_texture_id, render_size, imageData.uv0, imageData.uv1, imageData.tint_col, imageData.border_col );
+            res.drawnImage = true;
+            res.imageRectMin = ImGui::GetItemRectMin();
+            res.imageRectMax = ImGui::GetItemRectMax();
+
+            LightboxTelemetryState& telem = GetLightboxTelemetryState();
+            telem.lastInlineImageMin = res.imageRectMin;
+            telem.lastInlineImageMax = res.imageRectMax;
+
+            bool img_hovered = false;
+            bool img_released = false;
+            bool img_clicked_down = false;
+            if( use_lightbox || has_link_cb ) {
+                const ImRect thumb_r( res.imageRectMin, res.imageRectMax );
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18300
+                ImGui::ItemAdd( thumb_r, thumb_btn_id, NULL );
+#else
+                ImGui::ItemAdd( thumb_r, thumb_btn_id, NULL, ImGuiItemFlags_NoNav );
+#endif
+                bool thumb_held = false;
+                img_released = ImGui::ButtonBehavior( thumb_r, thumb_btn_id, &img_hovered, &thumb_held );
+                img_clicked_down = thumb_held;
+            } else {
+                img_hovered = ImGui::IsItemHovered();
+            }
+
+            if( show_caption ) {
+                float scale = vis_scale;
+                const float cap_gap_y = std::round( 4.0f * scale );
+
+                {
+                    MarkdownConfig cap_cfg;
+                    ScopedCaptionTypography cap_typo( mdConfig_, cap_cfg );
+                    ScopedSuspendFloatScope cap_no_floats;
+
+                    const float cap_single_w = MeasureCaptionWidthFallback( caption_text.c_str(), caption_text.size(), cap_cfg );
+                    const float img_center_x = ( res.imageRectMin.x + res.imageRectMax.x ) * 0.5f;
+                    const float min_readable_w = ( effective_float != MarkdownImageFloat::None )
+                                                     ? render_size.x
+                                                     : ImMin( cap_single_w, 180.0f * scale );
+                    const float max_cap_w = ( full_avail_w > 10.0f )
+                                                ? ImMin( full_avail_w, ImMax( render_size.x, min_readable_w ) )
+                                                : ImMax( render_size.x, cap_single_w );
+
+                    const ImVec4 base_txt = ImGui::GetStyle().Colors[ImGuiCol_Text];
+                    const ImVec4 cap_col( base_txt.x, base_txt.y, base_txt.z, base_txt.w * 0.75f );
+
+                    if( cap_single_w <= max_cap_w + 0.5f ) {
+                        float cap_x = std::round( img_center_x - cap_single_w * 0.5f );
+                        if( full_avail_w > 10.0f && !parent_aligned ) {
+                            if( cap_x + cap_single_w > margin_left_screen_x + full_avail_w ) {
+                                cap_x = margin_left_screen_x + full_avail_w - cap_single_w;
+                            }
+                            if( cap_x < margin_left_screen_x ) {
+                                cap_x = margin_left_screen_x;
+                            }
+                        }
+                        const ImVec2 cap_pos( cap_x, res.imageRectMax.y + cap_gap_y );
+                        ImGui::SetCursorScreenPos( cap_pos );
+                        cap_cfg.wrapWidth = -1.0f;
+                        ImGui::PushStyleColor( ImGuiCol_Text, cap_col );
+                        ScopedFullLineWidth cap_w_scope( cap_single_w, true );
+                        RenderCaptionInlineMarkdown( caption_text.c_str(), caption_text.size(), cap_cfg );
+                        ImGui::PopStyleColor();
+                        telem.lastCaptionMin = cap_pos;
+                        telem.lastCaptionMax = ImVec2( cap_pos.x + cap_single_w, ImMax( cap_pos.y + ImGui::GetTextLineHeight(), ImGui::GetItemRectMax().y ) );
+                    } else {
+                        float cap_x = std::round( img_center_x - max_cap_w * 0.5f );
+                        if( full_avail_w > 10.0f && !parent_aligned ) {
+                            if( cap_x + max_cap_w > margin_left_screen_x + full_avail_w ) {
+                                cap_x = margin_left_screen_x + full_avail_w - max_cap_w;
+                            }
+                            if( cap_x < margin_left_screen_x ) {
+                                cap_x = margin_left_screen_x;
+                            }
+                        }
+                        const ImVec2 cap_pos( cap_x, res.imageRectMax.y + cap_gap_y );
+                        ImGui::SetCursorScreenPos( cap_pos );
+                        cap_cfg.wrapWidth = max_cap_w;
+                        ImGui::PushStyleColor( ImGuiCol_Text, cap_col );
+                        ImGui::BeginGroup();
+                        ScopedFullLineWidth cap_w_scope( max_cap_w, true );
+                        RenderCaptionInlineMarkdown( caption_text.c_str(), caption_text.size(), cap_cfg );
+                        ImGui::EndGroup();
+                        ImGui::PopStyleColor();
+                        telem.lastCaptionMin = ImGui::GetItemRectMin();
+                        telem.lastCaptionMax = ImGui::GetItemRectMax();
+                    }
+                }
+
+                ImGui::EndGroup();
+            }
+
+            if( effective_float != MarkdownImageFloat::None && float_scope != nullptr ) {
+                const ImVec2 fig_min = ImGui::GetItemRectMin();
+                const ImVec2 fig_max = ImGui::GetItemRectMax();
+                FloatBox fbox;
+                fbox.side = effective_float;
+                fbox.minY = float_top_y;
+                fbox.maxY = fig_max.y + float_v_gap;
+                fbox.xMin = ImMin( res.imageRectMin.x, fig_min.x );
+                fbox.xMax = ImMax( res.imageRectMax.x, fig_max.x );
+                fbox.hGap = float_h_gap;
+                float_scope->boxes.push_back( fbox );
+                if( fbox.maxY > float_scope->deepestMaxY ) {
+                    float_scope->deepestMaxY = fbox.maxY;
+                }
+                float_scope->justPlacedFloat = true;
+
+                // Rewind cursor back to float_top_y so subsequent prose/headings/lists wrap alongside the figure!
+                const float natural_start_x = GetWindowNaturalLineStartX( cur_win );
+                ImGui::SetCursorScreenPos( ImVec2( natural_start_x, float_top_y ) );
+                if( cur_win ) {
+                    cur_win->DC.CurrLineSize = ImVec2( 0.0f, 0.0f );
+                    cur_win->DC.CurrLineTextBaseOffset = 0.0f;
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18900)
+                    cur_win->DC.IsSameLine = false;
+                    cur_win->DC.IsSetPos = false;
+#endif
+                }
+            }
+
+            if( use_lightbox || has_link_cb ) {
+                if( img_hovered ) {
+                    ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                }
+            }
+
+            if( use_lightbox ) {
+                const bool popup_was_open = ImGui::IsPopupOpen( popup_id, ImGuiPopupFlags_None );
+                const std::string tip_md = ( !show_caption && !effective_alt.empty() )
+                                               ? ( "**" + effective_alt + "**\nClick to enlarge" )
+                                               : std::string( "Click to enlarge" );
+                ShowImageLightboxTooltip( mdConfig_, tip_id, img_hovered && !popup_was_open, tip_md.c_str(), img_clicked_down || img_released );
+
+                if( img_released && !popup_was_open ) {
+                    ClearActiveTooltip();
+                    ImGui::OpenPopup( popup_str_id );
+                }
+
+                if( ImGui::IsPopupOpen( popup_id, ImGuiPopupFlags_None ) ) {
+                    ImGuiWindow* root_win = cur_win ? ( cur_win->RootWindow ? cur_win->RootWindow : cur_win ) : nullptr;
+                    ImVec2 host_min = root_win ? root_win->InnerRect.Min : ImVec2( 0.0f, 0.0f );
+                    ImVec2 host_max = root_win ? root_win->InnerRect.Max : ImGui::GetIO().DisplaySize;
+                    if( host_max.x - host_min.x < 32.0f || host_max.y - host_min.y < 32.0f ) {
+                        if( root_win && root_win->Size.x >= 32.0f && root_win->Size.y >= 32.0f ) {
+                            host_min = root_win->Pos;
+                            host_max = ImVec2( root_win->Pos.x + root_win->Size.x, root_win->Pos.y + root_win->Size.y );
+                        } else {
+                            host_min = ImVec2( 0.0f, 0.0f );
+                            host_max = ImGui::GetIO().DisplaySize;
+                        }
+                    }
+                    const ImVec2 host_size( ImMax( 32.0f, host_max.x - host_min.x ), ImMax( 32.0f, host_max.y - host_min.y ) );
+
+                    ImGui::SetNextWindowPos( host_min, ImGuiCond_Always );
+                    ImGui::SetNextWindowSize( host_size, ImGuiCond_Always );
+                    ImGui::PushStyleColor( ImGuiCol_PopupBg, ImVec4( 0.02f, 0.03f, 0.05f, 0.94f ) );
+                    ImGui::PushStyleColor( ImGuiCol_Border, ImVec4( 0.35f, 0.42f, 0.52f, 0.55f ) );
+                    ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0.0f, 0.0f ) );
+                    ImGui::PushStyleVar( ImGuiStyleVar_WindowRounding, 0.0f );
+                    ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 1.0f );
+
+                    const ImGuiWindowFlags lb_flags =
+                        ImGuiWindowFlags_NoTitleBar |
+                        ImGuiWindowFlags_NoResize |
+                        ImGuiWindowFlags_NoMove |
+                        ImGuiWindowFlags_NoSavedSettings |
+                        ImGuiWindowFlags_NoScrollbar |
+                        ImGuiWindowFlags_NoScrollWithMouse |
+                        ImGuiWindowFlags_NoCollapse;
+
+                    if( ImGui::BeginPopupEx( popup_id, lb_flags ) ) {
+                        if( ImGuiWindow* lb_win = ImGui::GetCurrentWindow() ) {
+                            // Size and position are explicitly supplied upfront via SetNextWindowPos/Size,
+                            // so prevent Dear ImGui's auto-resize 1-frame popup hide flash on first open:
+                            lb_win->HiddenFramesCanSkipItems = 0;
+                            lb_win->Hidden = false;
+                        }
+                        ImGui::ImGeeCompat::SetWindowFontScale( 1.0f );
+                        const bool is_appearing = ImGui::IsWindowAppearing();
+                        bool should_close = false;
+
+                        LightboxViewState& lb_view = GetLightboxViewState();
+                        if( is_appearing || lb_view.popupId != popup_id ) {
+                            lb_view.ResetForPopup( popup_id );
+                        }
+
+                        const float pad = 10.0f;
+                        const float close_sz = 28.0f;
+                        const ImVec2 close_min( host_min.x + host_size.x - pad - close_sz, host_min.y + pad );
+                        const ImVec2 close_max( close_min.x + close_sz, close_min.y + close_sz );
+
+                        // 1. Register [X] close button first so it always has top hit-test priority:
+                        ImGui::SetCursorScreenPos( close_min );
+                        const bool close_pressed = ImGui::InvisibleButton( "##imgee_lb_close", ImVec2( close_sz, close_sz ) );
+                        const bool close_hovered = ImGui::IsItemHovered();
+                        const bool close_active = ImGui::IsItemActive();
+                        if( close_hovered ) {
+                            ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                        }
+                        if( close_pressed ) {
+                            should_close = true;
+                        }
+                        MarkdownDetail::ShowImageLightboxTooltip( mdConfig_, ImGui::GetID( "##imgee_lb_close_tip" ), close_hovered, "Close Lightbox (or click outside)" );
+
+                        // 1b. Top-right hover zoom control strip docked immediately to the LEFT of [X]:
+                        //     [-]  [100%]  [+]  [Reset/Restore]
+                        const bool show_zoom_strip =
+                            ( host_size.x >= 220.0f ) &&
+                            ( ImGui::IsMouseHoveringRect( host_min, host_max, false ) || std::fabs( lb_view.zoom - 1.0f ) > 0.005f );
+                        const float strip_pad_x = 3.0f;
+                        const float strip_gap_x = 3.0f;
+                        const float z_dec_w = 26.0f;
+                        const float z_pct_w = 50.0f;
+                        const float z_inc_w = 26.0f;
+                        const float z_rst_w = 28.0f;
+                        const float strip_total_w = strip_pad_x * 2.0f + z_dec_w + strip_gap_x + z_pct_w + strip_gap_x + z_inc_w + strip_gap_x + z_rst_w;
+                        const ImVec2 strip_max( close_min.x - 6.0f, close_max.y );
+                        const ImVec2 strip_min( strip_max.x - strip_total_w, close_min.y );
+
+                        bool z_dec_hov = false, z_dec_act = false;
+                        bool z_pct_hov = false, z_pct_act = false;
+                        bool z_inc_hov = false, z_inc_act = false;
+                        bool z_rst_hov = false, z_rst_act = false;
+                        bool any_strip_hovered = false;
+
+                        const float bx_dec = strip_min.x + strip_pad_x;
+                        const float bx_pct = bx_dec + z_dec_w + strip_gap_x;
+                        const float bx_inc = bx_pct + z_pct_w + strip_gap_x;
+                        const float bx_rst = bx_inc + z_inc_w + strip_gap_x;
+                        const float btn_in_h = close_sz - 4.0f;
+                        const float btn_in_y = strip_min.y + 2.0f;
+
+                        if( show_zoom_strip ) {
+                            const bool at_min_z = ( lb_view.zoom <= 0.501f );
+                            const bool at_max_z = ( lb_view.zoom >= 3.999f );
+                            const bool is_z_mod = ( std::fabs( lb_view.zoom - 1.0f ) > 0.005f );
+                            const bool can_z_restore = !is_z_mod && ( std::fabs( lb_view.lastZoom - 1.0f ) > 0.005f );
+
+                            ImGui::SetCursorScreenPos( ImVec2( bx_dec, btn_in_y ) );
+                            const bool dec_clicked = ImGui::InvisibleButton( "##imgee_lb_zdec", ImVec2( z_dec_w, btn_in_h ) );
+                            z_dec_hov = ImGui::IsItemHovered();
+                            z_dec_act = ImGui::IsItemActive();
+                            if( z_dec_hov && !at_min_z ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                            if( dec_clicked && !at_min_z ) lb_view.SetZoom( lb_view.zoom - 0.25f );
+                            MarkdownDetail::ShowImageLightboxTooltip( mdConfig_, ImGui::GetID( "##imgee_lb_zdec_tip" ), z_dec_hov, "Zoom Out (Wheel Down)" );
+
+                            ImGui::SetCursorScreenPos( ImVec2( bx_pct, btn_in_y ) );
+                            const bool pct_clicked = ImGui::InvisibleButton( "##imgee_lb_zpct", ImVec2( z_pct_w, btn_in_h ) );
+                            z_pct_hov = ImGui::IsItemHovered();
+                            z_pct_act = ImGui::IsItemActive();
+                            if( z_pct_hov && ( is_z_mod || can_z_restore ) ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                            if( pct_clicked ) lb_view.ToggleResetZoom();
+                            MarkdownDetail::ShowImageLightboxTooltip( mdConfig_, ImGui::GetID( "##imgee_lb_zpct_tip" ), z_pct_hov, is_z_mod ? "Reset to Fitted View (Click or 1-click Reset)" : "Restore Previous Zoom" );
+
+                            ImGui::SetCursorScreenPos( ImVec2( bx_inc, btn_in_y ) );
+                            const bool inc_clicked = ImGui::InvisibleButton( "##imgee_lb_zinc", ImVec2( z_inc_w, btn_in_h ) );
+                            z_inc_hov = ImGui::IsItemHovered();
+                            z_inc_act = ImGui::IsItemActive();
+                            if( z_inc_hov && !at_max_z ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                            if( inc_clicked && !at_max_z ) lb_view.SetZoom( lb_view.zoom + 0.25f );
+                            MarkdownDetail::ShowImageLightboxTooltip( mdConfig_, ImGui::GetID( "##imgee_lb_zinc_tip" ), z_inc_hov, "Zoom In (Wheel Up)" );
+
+                            ImGui::SetCursorScreenPos( ImVec2( bx_rst, btn_in_y ) );
+                            const bool rst_clicked = ImGui::InvisibleButton( "##imgee_lb_zrst", ImVec2( z_rst_w, btn_in_h ) );
+                            z_rst_hov = ImGui::IsItemHovered();
+                            z_rst_act = ImGui::IsItemActive();
+                            if( z_rst_hov && ( is_z_mod || can_z_restore ) ) ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                            if( rst_clicked ) lb_view.ToggleResetZoom();
+                            MarkdownDetail::ShowImageLightboxTooltip( mdConfig_, ImGui::GetID( "##imgee_lb_zrst_tip" ), z_rst_hov, can_z_restore ? "Restore Previous Zoom" : "Reset Zoom & Pan" );
+
+                            any_strip_hovered = z_dec_hov || z_pct_hov || z_inc_hov || z_rst_hov ||
+                                                z_dec_act || z_pct_act || z_inc_act || z_rst_act;
+                        }
+
+                        ImDrawList* lb_dl = ImGui::GetWindowDrawList();
+
+                        const bool has_lb_caption = !caption_text.empty();
+                        const float side_margin = 20.0f;
+                        const float top_margin = pad + close_sz + 8.0f;
+                        const float cap_pad_x = 12.0f;
+                        const float cap_pad_y = 6.0f;
+                        const float cap_rounding = 6.0f;
+                        const float cap_img_gap = has_lb_caption ? 8.0f : 0.0f;
+                        const float bot_outer_margin = has_lb_caption ? 10.0f : 14.0f;
+                        const float avail_lb_w = ImMax( 24.0f, host_size.x - side_margin * 2.0f );
+                        const float max_cap_text_w = ImMax( 16.0f, avail_lb_w - cap_pad_x * 2.0f );
+
+                        ImDrawListUnderlayScope img_underlay( lb_dl, has_lb_caption );
+                        ImDrawListUnderlayScope cap_underlay( lb_dl, has_lb_caption );
+
+                        ImVec2 raw_cap_min( 0.0f, 0.0f );
+                        ImVec2 raw_cap_max( 0.0f, 0.0f );
+                        float cap_actual_w = 0.0f;
+                        float cap_actual_h = 0.0f;
+                        float plate_w = 0.0f;
+                        float plate_h = 0.0f;
+                        int cap_vtx_start = 0;
+                        int cap_vtx_end = 0;
+                        ImGuiID cap_hash = 0;
+                        int max_cap_w_px = 0;
+
+                        if( has_lb_caption ) {
+                            MarkdownConfig lb_cap_cfg;
+                            ScopedCaptionTypography lb_cap_typo( mdConfig_, lb_cap_cfg );
+                            ScopedSuspendFloatScope lb_cap_no_floats;
+
+                            const float target_lb_cap_w = ImMin( max_cap_text_w, ImMax( 520.0f, avail_lb_w * 0.68f ) );
+                            const float lb_cap_single_w = MeasureCaptionWidthFallback( caption_text.c_str(), caption_text.size(), lb_cap_cfg );
+                            const float clamped_cap_w = ImMin( target_lb_cap_w, lb_cap_single_w );
+                            lb_cap_cfg.wrapWidth = ( lb_cap_single_w <= target_lb_cap_w + 0.5f ) ? -1.0f : target_lb_cap_w;
+
+                            cap_hash = ImHashData( caption_text.c_str(), caption_text.size(), 0x9E3779B9u );
+                            max_cap_w_px = static_cast<int>( std::round( target_lb_cap_w ) );
+
+                            ImVec2 initial_cap_pos(
+                                std::round( host_min.x + ( host_size.x - clamped_cap_w ) * 0.5f ),
+                                host_min.y + top_margin );
+                            LightboxCaptionCache& cap_cache = GetLightboxCaptionCache();
+                            for( int ci = 0; ci < 8; ++ci ) {
+                                const LightboxCaptionCacheEntry& ce = cap_cache.entries[ci];
+                                if( ce.valid && ce.popupId == popup_id && ce.textHash == cap_hash && ce.maxWidthPx == max_cap_w_px ) {
+                                    initial_cap_pos = ce.finalTextPos;
+                                    break;
+                                }
+                            }
+
+                            cap_vtx_start = lb_dl->VtxBuffer.Size;
+                            ImGui::SetCursorScreenPos( initial_cap_pos );
+                            ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 0.92f, 0.95f, 0.99f, 0.96f ) );
+                            ImGui::BeginGroup();
+                            {
+                                ScopedFullLineWidth lb_cap_scope( clamped_cap_w, true );
+                                RenderCaptionInlineMarkdown( caption_text.c_str(), caption_text.size(), lb_cap_cfg );
+                            }
+                            ImGui::EndGroup();
+                            ImGui::PopStyleColor();
+                            cap_vtx_end = lb_dl->VtxBuffer.Size;
+
+                            raw_cap_min = ImGui::GetItemRectMin();
+                            raw_cap_max = ImGui::GetItemRectMax();
+                            cap_actual_w = ImMax( 1.0f, raw_cap_max.x - raw_cap_min.x );
+                            cap_actual_h = ImMax( ImGui::GetTextLineHeight(), raw_cap_max.y - raw_cap_min.y );
+                            plate_w = ImMin( avail_lb_w, cap_actual_w + cap_pad_x * 2.0f );
+                            plate_h = cap_actual_h + cap_pad_y * 2.0f;
+                        }
+
+                        const float total_avail_h = ImMax( 24.0f, host_size.y - top_margin - bot_outer_margin );
+                        const float avail_lb_h = has_lb_caption
+                                                     ? ImMax( 24.0f, total_avail_h - ( cap_img_gap + plate_h ) )
+                                                     : total_avail_h;
+
+                        const ImVec2 nat = ( imageData.native_size.x > 0.0f && imageData.native_size.y > 0.0f )
+                                               ? imageData.native_size
+                                               : render_size;
+                        float fit_scale = ( std::min )( avail_lb_w / ImMax( 1.0f, nat.x ), avail_lb_h / ImMax( 1.0f, nat.y ) );
+                        const float thumb_ratio = ( std::max )( render_size.x / ImMax( 1.0f, nat.x ), render_size.y / ImMax( 1.0f, nat.y ) );
+                        const float max_upscale = ( std::max )( 3.0f, thumb_ratio * 1.5f );
+                        if( fit_scale > max_upscale ) {
+                            fit_scale = max_upscale;
+                        }
+                        ImVec2 base_img_sz( std::round( nat.x * fit_scale ), std::round( nat.y * fit_scale ) );
+                        if( base_img_sz.x < 1.0f ) base_img_sz.x = 1.0f;
+                        if( base_img_sz.y < 1.0f ) base_img_sz.y = 1.0f;
+
+                        //Compute zoomed dimensions & clamped viewport bounds (never overlapping top strip or bottom caption):
+                        ImVec2 scaled_img_sz(
+                            ImMax( 1.0f, std::round( base_img_sz.x * lb_view.zoom ) ),
+                            ImMax( 1.0f, std::round( base_img_sz.y * lb_view.zoom ) ) );
+                        const float vis_w = ImMin( avail_lb_w, scaled_img_sz.x );
+                        const float vis_h = ImMin( avail_lb_h, scaled_img_sz.y );
+                        const float combo_h = vis_h + ( has_lb_caption ? ( cap_img_gap + plate_h ) : 0.0f );
+                        const ImVec2 vis_img_min(
+                            std::round( host_min.x + ( host_size.x - vis_w ) * 0.5f ),
+                            std::round( host_min.y + top_margin + ImMax( 0.0f, ( total_avail_h - combo_h ) * 0.5f ) ) );
+                        const ImVec2 vis_img_max( vis_img_min.x + vis_w, vis_img_min.y + vis_h );
+
+                        const ImVec2 lb_img_min = vis_img_min;
+                        const ImVec2 lb_img_max = vis_img_max;
+
+                        ImVec2 plate_min( 0.0f, 0.0f );
+                        ImVec2 plate_max( 0.0f, 0.0f );
+                        if( has_lb_caption ) {
+                            plate_min.x = std::round( host_min.x + ( host_size.x - plate_w ) * 0.5f );
+                            plate_max.x = plate_min.x + std::round( plate_w );
+                            plate_min.y = std::round( vis_img_max.y + cap_img_gap );
+                            plate_max.y = plate_min.y + std::round( plate_h );
+
+                            if( plate_max.y > host_max.y - 2.0f ) {
+                                const float shift_up = plate_max.y - ( host_max.y - 2.0f );
+                                plate_min.y -= shift_up;
+                                plate_max.y -= shift_up;
+                            }
+                            if( plate_min.y < host_min.y + 2.0f ) {
+                                plate_min.y = host_min.y + 2.0f;
+                            }
+                            if( plate_min.x < host_min.x + 2.0f ) plate_min.x = host_min.x + 2.0f;
+                            if( plate_max.x > host_max.x - 2.0f ) plate_max.x = host_max.x - 2.0f;
+
+                            const ImVec2 final_cap_pos(
+                                std::round( plate_min.x + ( ( plate_max.x - plate_min.x ) - cap_actual_w ) * 0.5f ),
+                                std::round( plate_min.y + cap_pad_y ) );
+                            const float dx = final_cap_pos.x - raw_cap_min.x;
+                            const float dy = final_cap_pos.y - raw_cap_min.y;
+                            if( std::fabs( dx ) > 0.01f || std::fabs( dy ) > 0.01f ) {
+                                for( int vi = cap_vtx_start; vi < cap_vtx_end && vi < lb_dl->VtxBuffer.Size; ++vi ) {
+                                    lb_dl->VtxBuffer.Data[vi].pos.x += dx;
+                                    lb_dl->VtxBuffer.Data[vi].pos.y += dy;
+                                }
+                            }
+
+                            LightboxCaptionCache& cap_cache = GetLightboxCaptionCache();
+                            int slot = -1;
+                            for( int ci = 0; ci < 8; ++ci ) {
+                                const LightboxCaptionCacheEntry& ce = cap_cache.entries[ci];
+                                if( ce.valid && ce.popupId == popup_id && ce.textHash == cap_hash && ce.maxWidthPx == max_cap_w_px ) {
+                                    slot = ci;
+                                    break;
+                                }
+                            }
+                            if( slot < 0 ) {
+                                slot = cap_cache.nextSlot & 7;
+                                cap_cache.nextSlot = ( cap_cache.nextSlot + 1 ) & 7;
+                            }
+                            cap_cache.entries[slot].popupId = popup_id;
+                            cap_cache.entries[slot].textHash = cap_hash;
+                            cap_cache.entries[slot].maxWidthPx = max_cap_w_px;
+                            cap_cache.entries[slot].finalTextPos = final_cap_pos;
+                            cap_cache.entries[slot].valid = true;
+
+                            cap_underlay.BeginBackground();
+                            lb_dl->AddRectFilled( plate_min, plate_max, IM_COL32( 10, 14, 22, 245 ), cap_rounding );
+                            AddRectCompat( lb_dl, plate_min, plate_max, IM_COL32( 255, 255, 255, 34 ), cap_rounding, 0, 1.0f );
+                            cap_underlay.EndUnderlay();
+                        }
+
+                        // 2. Interactive zoom & pan surface over the enlarged image viewport:
+                        {
+                            const ImRect lb_img_r( vis_img_min, vis_img_max );
+                            const ImGuiID lb_img_id = ImGui::GetID( "##imgee_lb_image" );
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18300
+                            ImGui::ItemAdd( lb_img_r, lb_img_id, NULL );
+#else
+                            ImGui::ItemAdd( lb_img_r, lb_img_id, NULL, ImGuiItemFlags_NoNav );
+#endif
+                            bool lb_img_hov = false, lb_img_held = false;
+                            const bool lb_img_clicked = ImGui::ButtonBehavior( lb_img_r, lb_img_id, &lb_img_hov, &lb_img_held );
+
+                            ImGuiIO& lb_io = ImGui::GetIO();
+                            if( ( lb_img_hov || any_strip_hovered ) && std::fabs( lb_io.MouseWheel ) > 0.0001f ) {
+                                lb_view.SetZoom( lb_view.zoom + 0.10f * lb_io.MouseWheel );
+                                lb_io.MouseWheel = 0.0f;
+                                scaled_img_sz = ImVec2(
+                                    ImMax( 1.0f, std::round( base_img_sz.x * lb_view.zoom ) ),
+                                    ImMax( 1.0f, std::round( base_img_sz.y * lb_view.zoom ) ) );
+                            }
+
+                            const bool can_pan = ( lb_view.zoom > 1.001f ) &&
+                                                 ( scaled_img_sz.x > vis_w + 0.5f || scaled_img_sz.y > vis_h + 0.5f );
+                            if( lb_img_held ) {
+                                if( can_pan && ImGui::IsMouseDragging( 0, 2.0f ) ) {
+                                    lb_view.wasDragging = true;
+                                    lb_view.pan.x += lb_io.MouseDelta.x;
+                                    lb_view.pan.y += lb_io.MouseDelta.y;
+                                    ImGui::SetMouseCursor( ImGuiMouseCursor_ResizeAll );
+                                } else if( lb_img_hov ) {
+                                    ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                                }
+                            } else if( lb_img_hov ) {
+                                ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                            }
+
+                            if( lb_img_clicked ) {
+                                if( !lb_view.wasDragging ) {
+                                    if( std::fabs( lb_view.zoom - 1.0f ) > 0.05f ) {
+                                        lb_view.lastZoom = lb_view.zoom;
+                                        lb_view.SetZoom( 1.0f );
+                                    } else {
+                                        lb_view.lastZoom = 1.0f;
+                                        lb_view.SetZoom( 2.0f );
+                                    }
+                                    scaled_img_sz = ImVec2(
+                                        ImMax( 1.0f, std::round( base_img_sz.x * lb_view.zoom ) ),
+                                        ImMax( 1.0f, std::round( base_img_sz.y * lb_view.zoom ) ) );
+                                }
+                                lb_view.wasDragging = false;
+                            } else if( !lb_img_held ) {
+                                lb_view.wasDragging = false;
+                            }
+                        }
+
+                        // Clamp pan so scaled artwork edges never pull inward past the viewport frame:
+                        const float max_pan_x = ImMax( 0.0f, ( scaled_img_sz.x - vis_w ) * 0.5f );
+                        const float max_pan_y = ImMax( 0.0f, ( scaled_img_sz.y - vis_h ) * 0.5f );
+                        lb_view.pan.x = ImClamp( lb_view.pan.x, -max_pan_x, max_pan_x );
+                        lb_view.pan.y = ImClamp( lb_view.pan.y, -max_pan_y, max_pan_y );
+
+                        const ImVec2 draw_img_min(
+                            std::round( ( vis_img_min.x + vis_img_max.x - scaled_img_sz.x ) * 0.5f + lb_view.pan.x ),
+                            std::round( ( vis_img_min.y + vis_img_max.y - scaled_img_sz.y ) * 0.5f + lb_view.pan.y ) );
+
+                        if( has_lb_caption ) {
+                            img_underlay.BeginBackground();
+                        }
+                        lb_dl->PushClipRect( ImVec2( vis_img_min.x - 1.0f, vis_img_min.y - 1.0f ),
+                                             ImVec2( vis_img_max.x + 1.0f, vis_img_max.y + 1.0f ), true );
+                        ImGui::SetCursorScreenPos( draw_img_min );
+                        ImGui::ImGeeCompat::Image(
+                            imageData.user_texture_id,
+                            scaled_img_sz,
+                            imageData.uv0,
+                            imageData.uv1,
+                            imageData.tint_col,
+                            ImVec4( 0.0f, 0.0f, 0.0f, 0.0f ) );
+                        lb_dl->PopClipRect();
+                        AddRectCompat( lb_dl, vis_img_min, vis_img_max, IM_COL32( 184, 199, 224, 128 ), 0.0f, 0, 1.0f );
+                        if( has_lb_caption ) {
+                            img_underlay.EndUnderlay();
+                        }
+
+                        // Draw top-right zoom control strip foreground chrome (immediately left of [X]):
+                        if( show_zoom_strip ) {
+                            lb_dl->AddRectFilled( strip_min, strip_max, IM_COL32( 22, 27, 36, 222 ), 5.0f );
+                            AddRectCompat( lb_dl, strip_min, strip_max, IM_COL32( 140, 155, 180, 105 ), 5.0f, 0, 1.0f );
+
+                            const bool at_min_z = ( lb_view.zoom <= 0.501f );
+                            const bool at_max_z = ( lb_view.zoom >= 3.999f );
+                            const bool is_z_mod = ( std::fabs( lb_view.zoom - 1.0f ) > 0.005f );
+                            const bool can_z_restore = !is_z_mod && ( std::fabs( lb_view.lastZoom - 1.0f ) > 0.005f );
+
+                            auto drawStripPill = [&]( float x, float w, bool hov, bool act, bool enabled ) {
+                                const ImVec2 bmin( x, btn_in_y );
+                                const ImVec2 bmax( x + w, btn_in_y + btn_in_h );
+                                ImU32 bg = IM_COL32( 36, 42, 54, 215 );
+                                if( enabled && act ) bg = IM_COL32( 74, 112, 168, 240 );
+                                else if( enabled && hov ) bg = IM_COL32( 54, 64, 82, 232 );
+                                lb_dl->AddRectFilled( bmin, bmax, bg, 4.0f );
+                            };
+
+                            const ImU32 fg_on  = IM_COL32( 242, 245, 250, 255 );
+                            const ImU32 fg_dim = IM_COL32( 148, 158, 174, 125 );
+                            const float cy = btn_in_y + btn_in_h * 0.5f;
+
+                            // [-]
+                            drawStripPill( bx_dec, z_dec_w, z_dec_hov, z_dec_act, !at_min_z );
+                            const float cx_dec = bx_dec + z_dec_w * 0.5f;
+                            StrokeLineCompat( lb_dl, ImVec2( cx_dec - 4.5f, cy ), ImVec2( cx_dec + 4.5f, cy ), at_min_z ? fg_dim : fg_on, 1.7f );
+
+                            // [100%]
+                            drawStripPill( bx_pct, z_pct_w, z_pct_hov, z_pct_act, is_z_mod || can_z_restore );
+                            char pct_buf[24];
+                            std::snprintf( pct_buf, sizeof( pct_buf ), "%d%%", static_cast<int>( std::round( lb_view.zoom * 100.0f ) ) );
+                            const ImVec2 pct_sz = ImGui::CalcTextSize( pct_buf );
+                            lb_dl->AddText(
+                                ImVec2( std::round( bx_pct + ( z_pct_w - pct_sz.x ) * 0.5f ), std::round( cy - pct_sz.y * 0.5f ) ),
+                                fg_on, pct_buf );
+
+                            // [+]
+                            drawStripPill( bx_inc, z_inc_w, z_inc_hov, z_inc_act, !at_max_z );
+                            const float cx_inc = bx_inc + z_inc_w * 0.5f;
+                            StrokeLineCompat( lb_dl, ImVec2( cx_inc - 4.5f, cy ), ImVec2( cx_inc + 4.5f, cy ), at_max_z ? fg_dim : fg_on, 1.7f );
+                            StrokeLineCompat( lb_dl, ImVec2( cx_inc, cy - 4.5f ), ImVec2( cx_inc, cy + 4.5f ), at_max_z ? fg_dim : fg_on, 1.7f );
+
+                            // [Reset / Restore] (counter-clockwise undo when modified, clockwise restore when at 100% with lastZoom)
+                            const bool rst_enabled = is_z_mod || can_z_restore;
+                            drawStripPill( bx_rst, z_rst_w, z_rst_hov, z_rst_act, rst_enabled );
+                            const ImVec2 c_rst( bx_rst + z_rst_w * 0.5f, cy );
+                            const ImU32 rst_col = rst_enabled ? fg_on : fg_dim;
+                            const float icon_sz = 13.0f;
+                            bool drew_vec_icon = false;
+#if defined(IMGUI_ICONS_H) && !defined(IMGEE_DISABLE_WIDGETS) && !defined(CONTRIB_DISABLE_WIDGETS) && !defined(IMGEE_DISABLE_ICONS) && !defined(CONTRIB_DISABLE_ICONS)
+                            drew_vec_icon = ImGui::DrawVectorIcon(
+                                lb_dl,
+                                ImVec2( c_rst.x - icon_sz * 0.5f, c_rst.y - icon_sz * 0.5f ),
+                                icon_sz,
+                                rst_col,
+                                can_z_restore ? "redo" : "undo" );
+#else
+                            if( GetDrawVectorIconFn() ) {
+                                drew_vec_icon = GetDrawVectorIconFn()(
+                                    lb_dl,
+                                    ImVec2( c_rst.x - icon_sz * 0.5f, c_rst.y - icon_sz * 0.5f ),
+                                    icon_sz,
+                                    rst_col,
+                                    can_z_restore ? "redo" : "undo" );
+                            }
+#endif
+                            if( !drew_vec_icon ) {
+                                const float kPI = 3.14159265f;
+                                const ImVec2 arc_c(
+                                    c_rst.x + ( can_z_restore ? -icon_sz * 0.02f : icon_sz * 0.02f ),
+                                    c_rst.y + icon_sz * 0.02f );
+                                const float ar = icon_sz * 0.25f;
+                                const float th = ImMax( 1.2f, icon_sz * 0.095f );
+                                const float a_neck = can_z_restore ? ( 1.54f * kPI ) : ( -0.54f * kPI );
+                                const float a_min  = can_z_restore ? ( 0.28f * kPI ) : ( a_neck - 0.10f );
+                                const float a_max  = can_z_restore ? ( a_neck + 0.10f ) : ( 0.72f * kPI );
+                                lb_dl->PathClear();
+                                lb_dl->PathArcTo( arc_c, ar, a_min, a_max, 16 );
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
+                                lb_dl->PathStroke( rst_col, th, 0 );
+#else
+                                lb_dl->PathStroke( rst_col, 0, th );
+#endif
+                                const float a_dir = can_z_restore ? ( a_neck + 0.08f ) : ( a_neck - 0.08f );
+                                const float cos_d = std::cos( a_dir );
+                                const float sin_d = std::sin( a_dir );
+                                const float tx = can_z_restore ? -sin_d :  sin_d;
+                                const float ty = can_z_restore ?  cos_d : -cos_d;
+                                const float nx = cos_d;
+                                const float ny = sin_d;
+                                const float arrow_len = ar * 0.95f;
+                                const float arrow_w   = ar * 0.66f;
+                                const ImVec2 back( arc_c.x + ar * std::cos( a_neck ), arc_c.y + ar * std::sin( a_neck ) );
+                                const ImVec2 tip( back.x + tx * arrow_len, back.y + ty * arrow_len );
+                                const ImVec2 p1( back.x + nx * arrow_w, back.y + ny * arrow_w );
+                                const ImVec2 p2( back.x - nx * arrow_w, back.y - ny * arrow_w );
+                                if( can_z_restore ) {
+                                    lb_dl->AddTriangleFilled( tip, p2, p1, rst_col );
+                                } else {
+                                    lb_dl->AddTriangleFilled( tip, p1, p2, rst_col );
+                                }
+                            }
+                        }
+
+                        // Draw [X] close button foreground glyph:
+                        const ImU32 close_bg = close_active
+                                                   ? IM_COL32( 220, 62, 62, 235 )
+                                                   : ( close_hovered ? IM_COL32( 195, 58, 58, 220 ) : IM_COL32( 36, 42, 54, 210 ) );
+                        const ImU32 close_fg = IM_COL32( 242, 245, 250, 255 );
+                        lb_dl->AddRectFilled( close_min, close_max, close_bg, 5.0f );
+                        AddRectCompat( lb_dl, close_min, close_max, IM_COL32( 140, 155, 180, 110 ), 5.0f, 0, 1.0f );
+                        const float x_ins = 8.5f;
+                        StrokeLineCompat( lb_dl, ImVec2( close_min.x + x_ins, close_min.y + x_ins ), ImVec2( close_max.x - x_ins, close_max.y - x_ins ), close_fg, 1.8f );
+                        StrokeLineCompat( lb_dl, ImVec2( close_max.x - x_ins, close_min.y + x_ins ), ImVec2( close_min.x + x_ins, close_max.y - x_ins ), close_fg, 1.8f );
+
+                        // 3. Release-triggered backdrop button covering the popup outside [X], the zoom strip, caption, and image.
+                        //    Keeps the popup alive and owning ActiveId across multi-frame press-and-release gestures,
+                        //    preventing orphan mouse-releases from bleeding into underlying thumbnails, links, or scrollbars.
+                        {
+                            const ImRect lb_backdrop_r( host_min, host_max );
+                            const ImGuiID lb_backdrop_id = ImGui::GetID( "##imgee_lb_backdrop" );
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18300
+                            ImGui::ItemAdd( lb_backdrop_r, lb_backdrop_id, NULL );
+#else
+                            ImGui::ItemAdd( lb_backdrop_r, lb_backdrop_id, NULL, ImGuiItemFlags_NoNav );
+#endif
+                            bool backdrop_hovered = false, backdrop_held = false;
+                            const bool backdrop_pressed = ImGui::ButtonBehavior( lb_backdrop_r, lb_backdrop_id, &backdrop_hovered, &backdrop_held );
+                            const ImVec2 mp = ImGui::GetIO().MousePos;
+                            const bool inside_img = ( mp.x >= lb_img_min.x && mp.x <= lb_img_max.x && mp.y >= lb_img_min.y && mp.y <= lb_img_max.y );
+                            const bool inside_plate = has_lb_caption && ( mp.x >= plate_min.x && mp.x <= plate_max.x && mp.y >= plate_min.y && mp.y <= plate_max.y );
+                            const bool inside_strip = show_zoom_strip && ( mp.x >= strip_min.x && mp.x <= strip_max.x && mp.y >= strip_min.y && mp.y <= strip_max.y );
+                            if( !is_appearing && backdrop_pressed && !inside_img && !inside_plate && !inside_strip && !close_hovered && !any_strip_hovered ) {
+                                should_close = true;
+                            }
+                        }
+
+                        if( IsEscapePressedCompat() ) {
+                            should_close = true;
+                        }
+
+                        if( should_close ) {
+                            ImGui::CloseCurrentPopup();
+                        } else {
+                            telem.openFrame = ImGui::GetFrameCount();
+                            telem.activePopupId = popup_id;
+                            telem.hasLightboxCaption = has_lb_caption;
+                            telem.lightboxZoom = lb_view.zoom;
+                            telem.lightboxPan = lb_view.pan;
+                            telem.zoomStripMin = show_zoom_strip ? strip_min : ImVec2( 0.0f, 0.0f );
+                            telem.zoomStripMax = show_zoom_strip ? strip_max : ImVec2( 0.0f, 0.0f );
+                            telem.closeButtonMin = close_min;
+                            telem.closeButtonMax = close_max;
+                            telem.lightboxImageMin = lb_img_min;
+                            telem.lightboxImageMax = lb_img_max;
+                            telem.lightboxCaptionPlateMin = plate_min;
+                            telem.lightboxCaptionPlateMax = plate_max;
+                        }
+
+                        ImGui::EndPopup();
+                    }
+
+                    ImGui::PopStyleVar( 3 );
+                    ImGui::PopStyleColor( 2 );
+                }
+            } else if( img_hovered ) {
+                if( img_released && has_link_cb ) {
+                    linkCb( { alt_ptr ? alt_ptr : "", alt_len, raw_url_ptr ? raw_url_ptr : "", raw_url_len, mdConfig_.userData, true } );
+                }
+                if( alt_len > 0 && mdConfig_.tooltipCallback ) {
+                    mdConfig_.tooltipCallback( { { alt_ptr, alt_len, raw_url_ptr ? raw_url_ptr : "", raw_url_len, mdConfig_.userData, true }, mdConfig_.linkIcon } );
+                }
+            }
+
+            return res;
+        }
+        struct ScopedFloatLayout
+        {
+            FloatLayoutScope scope;
+            bool             active = false;
+
+            ScopedFloatLayout( bool enable, const MarkdownConfig& cfg )
+            {
+                if( !enable ) return;
+                ImGuiWindow* win = ImGui::GetCurrentWindow();
+                if( !win ) return;
+                active = true;
+                if( GetFloatScopeStack().empty() ) {
+                    GetRenderedLineSpans().clear();
+                }
+                scope.window = win;
+                scope.containerLeftX = GetWindowNaturalLineStartX( win );
+                const float full_w = ResolveFullLineAvailWidth( &cfg );
+                scope.containerRightX = scope.containerLeftX + ImMax( 0.0f, full_w );
+                GetFloatScopeStack().push_back( &scope );
+            }
+
+            ~ScopedFloatLayout()
+            {
+                if( !active ) return;
+                // End-of-scope clearance: ensure cursor Y and parent group/card/CalcMarkdownSize bounds
+                // advance past the deepest floated figure registered in this scope!
+                if( scope.window == ImGui::GetCurrentWindow() && scope.deepestMaxY > -FLT_MAX * 0.5f ) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 18900)
+                    if( scope.window->DC.IsSameLine ) {
+                        ImGui::NewLine();
+                    }
+#endif
+                    const float cur_y = ImGui::GetCursorScreenPos().y;
+                    if( scope.deepestMaxY > cur_y + 0.25f ) {
+                        const float natural_start_x = GetWindowNaturalLineStartX( scope.window );
+                        ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( 0.0f, 0.0f ) );
+                        ImGui::SetCursorScreenPos( ImVec2( natural_start_x, scope.deepestMaxY ) );
+                        ImGui::Dummy( ImVec2( 0.0f, 0.0f ) );
+                        ImGui::PopStyleVar();
+                    }
+                }
+                std::vector<FloatLayoutScope*>& st = GetFloatScopeStack();
+                if( !st.empty() && st.back() == &scope ) {
+                    st.pop_back();
+                } else {
+                    for( size_t idx = st.size(); idx > 0; --idx ) {
+                        if( st[idx - 1] == &scope ) {
+                            st.erase( st.begin() + static_cast<std::ptrdiff_t>( idx - 1 ) );
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+
+        inline void RenderInternal( const char* markdown_, size_t markdownLength_, const MarkdownConfig& mdConfig_, bool create_float_scope );
+    } // namespace MarkdownDetail
     
     // render markdown (low-level rendering pipeline)
     namespace Markdown
     {
         inline void Render( const char* markdown_, size_t markdownLength_, const MarkdownConfig& mdConfig_ )
+        {
+            MarkdownDetail::RenderInternal( markdown_, markdownLength_, mdConfig_, true );
+        }
+    } // namespace Markdown
+
+    inline void MarkdownDetail::RenderInternal( const char* markdown_, size_t markdownLength_, const MarkdownConfig& mdConfig_, bool create_float_scope )
     {
+        struct ScopedActiveMarkdownConfig {
+            const MarkdownConfig* prev;
+            explicit ScopedActiveMarkdownConfig( const MarkdownConfig* cur ) : prev( GetActiveMarkdownConfig() ) {
+                GetActiveMarkdownConfig() = cur;
+            }
+            ~ScopedActiveMarkdownConfig() {
+                GetActiveMarkdownConfig() = prev;
+            }
+        } activeConfigScope( &mdConfig_ );
+
+        ScopedFloatLayout floatLayoutScope( create_float_scope, mdConfig_ );
+
         static const char* linkHoverStart = NULL; // we need to preserve status of link hovering between frames
         Line        line;
         Link        link;
@@ -3641,6 +6203,7 @@ namespace ImGui
                             headers, alignments, rows, metadata );
                         if( table_end > i )
                         {
+                            ClearActiveFloats();
                             RenderTableBlock( headers, alignments, rows, metadata, mdConfig_, table_idx++ );
 
                             textRegion.ResetIndent();
@@ -3689,6 +6252,7 @@ namespace ImGui
                         }
                         if( is_thematic_break && tb_count >= 3 )
                         {
+                            ClearActiveFloats();
                             ImGui::Separator();
                             textRegion.ResetIndent();
                             lastWasSeparator = true;
@@ -3862,7 +6426,7 @@ namespace ImGui
                                     headingConfig.boldFont = h_font;
                                 }
 
-                                Markdown::Render( h_start, heading_text_len, headingConfig );
+                                RenderInternal( h_start, heading_text_len, headingConfig, false );
                             }
 
                             mdConfig_.formatCallback( formatInfo, false );
@@ -3964,6 +6528,7 @@ namespace ImGui
                             i = (int)markdownLength_ - 1;
                         }
 
+                        ClearActiveFloats();
                         RenderCodeBlock( markdown_ + code_start, (size_t)(code_end - code_start),
                                          markdown_ + info_start, (size_t)(trimmed_info_end - info_start),
                                          mdConfig_, code_block_idx++, line.leadSpaceCount );
@@ -4002,6 +6567,84 @@ namespace ImGui
                 continue;
             }
 
+            // HTML comments (e.g. <!-- clear -->, <!-- clear: left -->, or general inline/block comments):
+            if( c == '<' && link.state == Link::NO_LINK && !( em.state != Emphasis::NONE && em.sym == '`' ) &&
+                i + 3 < (int)markdownLength_ && markdown_[i + 1] == '!' && markdown_[i + 2] == '-' && markdown_[i + 3] == '-' )
+            {
+                int commentEnd = -1;
+                for( int k = i + 4; k + 2 < (int)markdownLength_; ++k )
+                {
+                    if( markdown_[k] == '-' && markdown_[k + 1] == '-' && markdown_[k + 2] == '>' )
+                    {
+                        commentEnd = k + 3;
+                        break;
+                    }
+                }
+                if( commentEnd != -1 )
+                {
+                    line.lineEnd = i;
+                    const bool hadPrecedingText = ( line.lineEnd > line.lineStart && line.lineEnd > line.lastRenderPosition + 1 );
+                    if( hadPrecedingText )
+                    {
+                        RenderLine( markdown_, line, textRegion, mdConfig_ );
+                        line.isUnorderedListStart = false;
+                        line.isOrderedListStart = false;
+                    }
+
+                    const char* c_body = markdown_ + i + 4;
+                    const size_t c_len = (size_t)( ( commentEnd - 3 ) - ( i + 4 ) );
+                    size_t cs = 0;
+                    while( cs < c_len && ( c_body[cs] == ' ' || c_body[cs] == '\t' || c_body[cs] == '\r' || c_body[cs] == '\n' ) ) ++cs;
+                    size_t ce = c_len;
+                    while( ce > cs && ( c_body[ce - 1] == ' ' || c_body[ce - 1] == '\t' || c_body[ce - 1] == '\r' || c_body[ce - 1] == '\n' ) ) --ce;
+                    const size_t trimmed_len = ce - cs;
+                    bool wasClearComment = false;
+                    if( trimmed_len >= 5 && TableDetail::StrCaseEqualN( c_body + cs, "clear", 5 ) )
+                    {
+                        const char after_c = ( trimmed_len > 5 ) ? c_body[cs + 5] : '\0';
+                        if( after_c == '\0' || after_c == ':' || after_c == '=' || after_c == ' ' || after_c == '\t' || after_c == '-' )
+                        {
+                            const MarkdownImageFloat mode = ParseClearFloatMode( c_body + cs + 5, trimmed_len - 5, false );
+                            ClearActiveFloats( mode );
+                            wasClearComment = true;
+                        }
+                    }
+
+                    int peek = commentEnd;
+                    while( peek < (int)markdownLength_ && ( markdown_[peek] == ' ' || markdown_[peek] == '\t' ) ) ++peek;
+                    if( peek >= (int)markdownLength_ || markdown_[peek] == '\n' || markdown_[peek] == '\r' )
+                    {
+                        if( peek < (int)markdownLength_ && markdown_[peek] == '\r' ) ++peek;
+                        if( peek < (int)markdownLength_ && markdown_[peek] == '\n' ) ++peek;
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 18900
+                        if( hadPrecedingText && ImGui::GetCurrentWindow()->DC.IsSameLine )
+                        {
+                            ImGui::NewLine();
+                        }
+#endif
+                        textRegion.ResetIndent();
+                        line = Line();
+                        em = Emphasis();
+                        link = Link();
+                        line.lineStart = peek;
+                        line.lastRenderPosition = peek - 1;
+                        i = peek - 1;
+                        continue;
+                    }
+                    else
+                    {
+                        if( hadPrecedingText && !wasClearComment )
+                        {
+                            ImGui::SameLine( 0.0f, 0.0f );
+                        }
+                        i = commentEnd - 1;
+                        line.lastRenderPosition = commentEnd - 1;
+                        line.lineStart = commentEnd;
+                        continue;
+                    }
+                }
+            }
+
             // Transition from Emphasis::LEFT to Emphasis::MIDDLE if we hit a tag immediately after opening delimiter (e.g. **<icon...>)
             if( em.state == Emphasis::LEFT && c == '<' )
             {
@@ -4009,9 +6652,8 @@ namespace ImGui
                 em.state = Emphasis::MIDDLE;
             }
 
-            // Test to see if we have a custom styling tag <tag=param>...</tag> or self-closing/void tag <img ... />
-            if( c == '<' && link.state == Link::NO_LINK && !( em.state != Emphasis::NONE && em.sym == '`' ) &&
-                ( mdConfig_.tagCallback != NULL || mdConfig_.imageCallback != NULL || GetDefaultMarkdownImageCallback() != NULL ) )
+            // Test to see if we have a custom styling tag <tag=param>...</tag> or self-closing/void tag <img ... />, <clear/>, <br .../>
+            if( c == '<' && link.state == Link::NO_LINK && !( em.state != Emphasis::NONE && em.sym == '`' ) )
             {
                 int openClose = -1;
                 for( int k = i + 1; k < (int)markdownLength_; ++k )
@@ -4026,7 +6668,7 @@ namespace ImGui
                     int sep = -1;
                     for( int k = tagHeaderStart; k < tagHeaderEnd; ++k )
                     {
-                        if( markdown_[k] == '=' || markdown_[k] == ':' || markdown_[k] == ' ' || markdown_[k] == '\t' )
+                        if( markdown_[k] == '=' || markdown_[k] == ':' || markdown_[k] == ' ' || markdown_[k] == '\t' || markdown_[k] == '/' )
                         {
                             sep = k;
                             break;
@@ -4035,7 +6677,7 @@ namespace ImGui
                     int nameEnd = ( sep != -1 ) ? sep : tagHeaderEnd;
                     int nameLen = nameEnd - tagHeaderStart;
 
-                    // Check for self-closing tag (<tag ... />) or HTML void tag (<img ...>)
+                    // Check for self-closing tag (<tag ... />) or HTML void tag (<img ...>, <clear>, <br>)
                     bool isSelfClosing = false;
                     int actualHeaderEnd = openClose;
                     int p_slash = openClose - 1;
@@ -4047,42 +6689,157 @@ namespace ImGui
                     {
                         isSelfClosing = true;
                         actualHeaderEnd = p_slash;
+                        if( sep == p_slash ) sep = -1;
                     }
 
-                    bool isImgTag = ( nameLen == 3 && ( ( markdown_[tagHeaderStart] == 'i' || markdown_[tagHeaderStart] == 'I' ) &&
-                                                        ( markdown_[tagHeaderStart + 1] == 'm' || markdown_[tagHeaderStart + 1] == 'M' ) &&
-                                                        ( markdown_[tagHeaderStart + 2] == 'g' || markdown_[tagHeaderStart + 2] == 'G' ) ) );
+                    const bool isImgTag = ( nameLen == 3 && TableDetail::StrCaseEqualN( markdown_ + tagHeaderStart, "img", 3 ) );
+                    const bool isClearTag = ( nameLen == 5 && TableDetail::StrCaseEqualN( markdown_ + tagHeaderStart, "clear", 5 ) );
+                    const bool isBrTag = ( nameLen == 2 && TableDetail::StrCaseEqualN( markdown_ + tagHeaderStart, "br", 2 ) );
+                    const bool isVoidTag = isImgTag || isClearTag || isBrTag;
 
+                    if( mdConfig_.tagCallback != NULL || isVoidTag || mdConfig_.imageCallback != NULL || GetDefaultMarkdownImageCallback() != NULL )
+                    {
                     int closeStart = -1;
                     int closeEnd = -1;
 
-                    if( isSelfClosing || isImgTag )
+                    if( isSelfClosing || isVoidTag )
                     {
                         closeStart = openClose + 1;
                         closeEnd = openClose + 1;
                         tagHeaderEnd = actualHeaderEnd;
+                        // Consume optional immediate </clear> or </br> if written as paired tag:
+                        const int optCloseLen = nameLen + 3;
+                        if( ( isClearTag || isBrTag ) && !isSelfClosing && closeEnd + optCloseLen <= (int)markdownLength_ &&
+                            markdown_[closeEnd] == '<' && markdown_[closeEnd + 1] == '/' && markdown_[closeEnd + 2 + nameLen] == '>' &&
+                            TableDetail::StrCaseEqualN( markdown_ + closeEnd + 2, markdown_ + tagHeaderStart, (size_t)nameLen ) )
+                        {
+                            closeEnd += optCloseLen;
+                        }
                     }
                     else
                     {
-                        char closeTag[64];
-                        int closeTagLen = snprintf( closeTag, sizeof(closeTag), "</%.*s>", nameLen, markdown_ + tagHeaderStart );
-                        if( closeTagLen > 0 && closeTagLen < (int)sizeof(closeTag) )
+                        // Case-insensitive, fence-aware, inline-backtick-aware, and nesting-depth-aware
+                        // closing tag search (supports nested <blockquote> / <callout> and code examples):
+                        int closeTagLen = nameLen + 3; // "</" + name + ">"
+                        if( nameLen > 0 && nameLen < 60 && openClose + 1 + closeTagLen <= (int)markdownLength_ )
                         {
-                            const char* closeFound = nullptr;
-                            int searchStart = openClose + 1;
-                            int maxSearch = (int)markdownLength_ - closeTagLen;
-                            for( int k = searchStart; k <= maxSearch; ++k )
+                            int depth = 1;
+                            bool scanInFence = false;
+                            char scanFenceChar = '\0';
+                            int scanFenceLen = 0;
+                            int scanBackticks = 0;
+
+                            int k = openClose + 1;
+                            int maxPos = (int)markdownLength_;
+                            while( k < maxPos )
                             {
-                                if( markdown_[k] == '<' && strncmp( markdown_ + k, closeTag, closeTagLen ) == 0 )
+                                // Check for fenced code block boundaries at start of line
+                                if( scanBackticks == 0 && ( markdown_[k - 1] == '\n' || markdown_[k - 1] == '\r' ) )
                                 {
-                                    closeFound = markdown_ + k;
-                                    break;
+                                    int ls = k;
+                                    while( ls < maxPos && ( markdown_[ls] == ' ' || markdown_[ls] == '\t' || markdown_[ls] == '>' ) ) ++ls;
+                                    if( ls < maxPos && ( markdown_[ls] == '`' || markdown_[ls] == '~' ) )
+                                    {
+                                        char fc = markdown_[ls];
+                                        int fl = 0;
+                                        while( ls + fl < maxPos && markdown_[ls + fl] == fc ) ++fl;
+                                        if( fl >= 3 )
+                                        {
+                                            if( !scanInFence )
+                                            {
+                                                scanInFence = true;
+                                                scanFenceChar = fc;
+                                                scanFenceLen = fl;
+                                            }
+                                            else if( fc == scanFenceChar && fl >= scanFenceLen )
+                                            {
+                                                scanInFence = false;
+                                                scanFenceChar = '\0';
+                                                scanFenceLen = 0;
+                                            }
+                                            int eol = ls + fl;
+                                            while( eol < maxPos && markdown_[eol] != '\n' && markdown_[eol] != '\r' ) ++eol;
+                                            k = eol;
+                                            continue;
+                                        }
+                                    }
                                 }
-                            }
-                            if( closeFound != nullptr )
-                            {
-                                closeStart = (int)(closeFound - markdown_);
-                                closeEnd = closeStart + closeTagLen;
+
+                                if( scanInFence )
+                                {
+                                    ++k;
+                                    continue;
+                                }
+
+                                // Track inline code backticks on the current line
+                                if( markdown_[k] == '\n' || markdown_[k] == '\r' )
+                                {
+                                    scanBackticks = 0;
+                                    ++k;
+                                    continue;
+                                }
+                                if( markdown_[k] == '`' )
+                                {
+                                    int bc = 0;
+                                    while( k + bc < maxPos && markdown_[k + bc] == '`' ) ++bc;
+                                    if( scanBackticks == 0 ) scanBackticks = bc;
+                                    else if( bc == scanBackticks ) scanBackticks = 0;
+                                    k += bc;
+                                    continue;
+                                }
+                                if( scanBackticks > 0 )
+                                {
+                                    ++k;
+                                    continue;
+                                }
+
+                                if( markdown_[k] == '<' )
+                                {
+                                    // 1. Check matching closing tag </name>
+                                    if( k + closeTagLen <= maxPos &&
+                                        markdown_[k + 1] == '/' &&
+                                        markdown_[k + 2 + nameLen] == '>' &&
+                                        TableDetail::StrCaseEqualN( markdown_ + k + 2, markdown_ + tagHeaderStart, (size_t)nameLen ) )
+                                    {
+                                        --depth;
+                                        if( depth == 0 )
+                                        {
+                                            closeStart = k;
+                                            closeEnd = k + closeTagLen;
+                                            break;
+                                        }
+                                        k += closeTagLen;
+                                        continue;
+                                    }
+
+                                    // 2. Check nested non-self-closing opening tag <name ...>
+                                    if( k + 1 + nameLen < maxPos &&
+                                        TableDetail::StrCaseEqualN( markdown_ + k + 1, markdown_ + tagHeaderStart, (size_t)nameLen ) )
+                                    {
+                                        char afterName = markdown_[k + 1 + nameLen];
+                                        if( afterName == '>' || afterName == ' ' || afterName == '\t' || afterName == '=' || afterName == ':' || afterName == '/' )
+                                        {
+                                            int nestedClose = -1;
+                                            for( int nk = k + 1 + nameLen; nk < maxPos; ++nk )
+                                            {
+                                                if( markdown_[nk] == '>' ) { nestedClose = nk; break; }
+                                                if( markdown_[nk] == '\n' || markdown_[nk] == '<' ) break;
+                                            }
+                                            if( nestedClose != -1 )
+                                            {
+                                                int ns = nestedClose - 1;
+                                                while( ns > k && ( markdown_[ns] == ' ' || markdown_[ns] == '\t' ) ) --ns;
+                                                if( markdown_[ns] != '/' )
+                                                {
+                                                    ++depth;
+                                                }
+                                                k = nestedClose + 1;
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                }
+                                ++k;
                             }
                         }
                     }
@@ -4160,9 +6917,9 @@ namespace ImGui
 
                         MarkdownTagData tagData;
                         tagData.tagName = markdown_ + tagHeaderStart;
-                        tagData.tagNameLength = nameLen;
+                        tagData.tagNameLength = static_cast<size_t>( nameLen );
                         tagData.tagParam = ( sep != -1 && tagHeaderEnd > sep + 1 ) ? ( markdown_ + sep + 1 ) : nullptr;
-                        tagData.tagParamLength = ( sep != -1 && tagHeaderEnd > sep + 1 ) ? ( tagHeaderEnd - sep - 1 ) : 0;
+                        tagData.tagParamLength = ( sep != -1 && tagHeaderEnd > sep + 1 ) ? static_cast<size_t>( tagHeaderEnd - sep - 1 ) : 0u;
                         while( tagData.tagParamLength > 0 && ( *tagData.tagParam == ' ' || *tagData.tagParam == '\t' ) )
                         {
                             ++tagData.tagParam;
@@ -4174,12 +6931,13 @@ namespace ImGui
                         }
                         if( tagData.tagParamLength >= 2 &&
                             ( ( *tagData.tagParam == '\"' && tagData.tagParam[tagData.tagParamLength - 1] == '\"' ) ||
-                              ( *tagData.tagParam == '\'' && tagData.tagParam[tagData.tagParamLength - 1] == '\'' ) ) )
+                              ( *tagData.tagParam == '\'' && tagData.tagParam[tagData.tagParamLength - 1] == '\'' ) ) &&
+                            memchr( tagData.tagParam + 1, *tagData.tagParam, tagData.tagParamLength - 2 ) == NULL )
                         {
                             ++tagData.tagParam;
                             tagData.tagParamLength -= 2;
                         }
-                        if( isSelfClosing || isImgTag )
+                        if( isSelfClosing || isVoidTag )
                         {
                             tagData.innerText = "";
                             tagData.innerTextLength = 0;
@@ -4187,34 +6945,44 @@ namespace ImGui
                         else
                         {
                             tagData.innerText = markdown_ + openClose + 1;
-                            tagData.innerTextLength = closeStart - ( openClose + 1 );
+                            tagData.innerTextLength = static_cast<size_t>( closeStart - ( openClose + 1 ) );
                         }
                         tagData.config = &mdConfig_;
                         tagData.userData = mdConfig_.userData;
 
-                        if( mdConfig_.tagCallback != NULL )
+                        if( isClearTag )
+                        {
+                            const MarkdownImageFloat mode = ParseClearFloatMode( tagData.tagParam, tagData.tagParamLength, false );
+                            ClearActiveFloats( mode );
+                        }
+                        else if( isBrTag )
+                        {
+                            const MarkdownImageFloat mode = ParseClearFloatMode( tagData.tagParam, tagData.tagParamLength, true );
+                            if( static_cast<unsigned char>( mode ) != 255 )
+                            {
+                                if( !ClearActiveFloats( mode ) )
+                                {
+                                    ImGui::NewLine();
+                                }
+                            }
+                            else
+                            {
+                                ImGui::NewLine();
+                            }
+                        }
+                        else if( mdConfig_.tagCallback != NULL )
                         {
                             mdConfig_.tagCallback( tagData );
                         }
                         else if( isImgTag )
                         {
                             MarkdownImageCallback* imageCb = mdConfig_.imageCallback ? mdConfig_.imageCallback : GetDefaultMarkdownImageCallback();
+                            MarkdownImageData imgData;
                             if( imageCb )
                             {
-                                MarkdownImageData imgData = imageCb( { "", 0, tagData.tagParam, (int)tagData.tagParamLength, mdConfig_.userData, true } );
-                                if( imgData.isValid )
-                                {
-                                    ImVec2 render_size = imgData.size;
-                                    float avail_w = ImGui::GetContentRegionAvail().x;
-                                    if( avail_w > 0.0f && render_size.x > avail_w )
-                                    {
-                                        float scale = avail_w / render_size.x;
-                                        render_size.x = avail_w;
-                                        render_size.y = std::round( render_size.y * scale );
-                                    }
-                                    ImGui::ImGeeCompat::Image( imgData.user_texture_id, render_size, imgData.uv0, imgData.uv1, imgData.tint_col, imgData.border_col );
-                                }
+                                imgData = imageCb( { "", 0, tagData.tagParam, (int)tagData.tagParamLength, mdConfig_.userData, true } );
                             }
+                            MarkdownDetail::RenderMarkdownImageElement( mdConfig_, imgData, "", 0, tagData.tagParam, (int)tagData.tagParamLength, false );
                         }
 
                         int peek = closeEnd;
@@ -4262,9 +7030,13 @@ namespace ImGui
                             {
                                 em.text.start = closeEnd;
                             }
-                            ImGui::SameLine( 0.0f, 0.0f );
+                            if( !isClearTag && !isBrTag && !( isImgTag && GetActiveFloatScope() && GetActiveFloatScope()->justPlacedFloat ) )
+                            {
+                                ImGui::SameLine( 0.0f, 0.0f );
+                            }
                             continue;
                         }
+                    }
                     }
                 }
             }
@@ -4336,28 +7108,77 @@ namespace ImGui
                 }
                 if( link.num_brackets_open == 0 )
                 {
-                    em = Emphasis();
-                    line.lineEnd = link.text.start - ( link.isImage ? 2 : 1 );
-                    if( line.lineEnd > line.lineStart && line.lineEnd > line.lastRenderPosition + 1 )
+                    const bool isEnclosedInEmphasis = ( em.state == Emphasis::MIDDLE );
+                    const int linkOpenPos = link.text.start - ( link.isImage ? 2 : 1 );
+
+                    if( isEnclosedInEmphasis )
                     {
-                        RenderLine( markdown_, line, textRegion, mdConfig_ );
-                        line.isUnorderedListStart = false;
-                        line.isOrderedListStart = false;
-                        ImGui::SameLine( 0.0f, 0.0f );
+                        // 1. Render any plain text that preceded the opening emphasis delimiter:
+                        int preEmphasisEnd = em.text.start - line.emphasisCount;
+                        if( preEmphasisEnd > line.lineStart && preEmphasisEnd > line.lastRenderPosition + 1 )
+                        {
+                            line.lineEnd = preEmphasisEnd;
+                            RenderLine( markdown_, line, textRegion, mdConfig_ );
+                            line.isUnorderedListStart = false;
+                            line.isOrderedListStart = false;
+                            ImGui::SameLine( 0.0f, 0.0f );
+                            line.lastRenderPosition = preEmphasisEnd - 1;
+                            line.lineStart = preEmphasisEnd;
+                        }
+                        else if( line.isUnorderedListStart )
+                        {
+                            int numLeadIndents = line.leadSpaceCount / 2;
+                            textRegion.ApplyLeadIndent( numLeadIndents );
+                            textRegion.ApplyBullet( mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
+                            line.isUnorderedListStart = false;
+                        }
+                        else if( line.isOrderedListStart )
+                        {
+                            int numLeadIndents = line.leadSpaceCount / 2;
+                            textRegion.ApplyLeadIndent( numLeadIndents );
+                            textRegion.ApplyOrderedNumber( markdown_ + line.orderedListNumStart, markdown_ + line.orderedListNumEnd, mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
+                            line.isOrderedListStart = false;
+                        }
+
+                        // 2. Render any emphasized text that preceded this link (from em.text.start to linkOpenPos):
+                        if( linkOpenPos > em.text.start && linkOpenPos > line.lastRenderPosition + 1 )
+                        {
+                            line.isEmphasis = true;
+                            line.lastRenderPosition = em.text.start - 1;
+                            line.lineStart = em.text.start;
+                            line.lineEnd = linkOpenPos;
+                            RenderLine( markdown_, line, textRegion, mdConfig_ );
+                            line.isEmphasis = false;
+                            ImGui::SameLine( 0.0f, 0.0f );
+                            line.lastRenderPosition = linkOpenPos - 1;
+                            line.lineStart = linkOpenPos;
+                        }
                     }
-                    else if( line.isUnorderedListStart )
+                    else
                     {
-                        int numLeadIndents = line.leadSpaceCount / 2;
-                        textRegion.ApplyLeadIndent( numLeadIndents );
-                        textRegion.ApplyBullet( mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
-                        line.isUnorderedListStart = false;
-                    }
-                    else if( line.isOrderedListStart )
-                    {
-                        int numLeadIndents = line.leadSpaceCount / 2;
-                        textRegion.ApplyLeadIndent( numLeadIndents );
-                        textRegion.ApplyOrderedNumber( markdown_ + line.orderedListNumStart, markdown_ + line.orderedListNumEnd, mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
-                        line.isOrderedListStart = false;
+                        em = Emphasis();
+                        line.lineEnd = linkOpenPos;
+                        if( line.lineEnd > line.lineStart && line.lineEnd > line.lastRenderPosition + 1 )
+                        {
+                            RenderLine( markdown_, line, textRegion, mdConfig_ );
+                            line.isUnorderedListStart = false;
+                            line.isOrderedListStart = false;
+                            ImGui::SameLine( 0.0f, 0.0f );
+                        }
+                        else if( line.isUnorderedListStart )
+                        {
+                            int numLeadIndents = line.leadSpaceCount / 2;
+                            textRegion.ApplyLeadIndent( numLeadIndents );
+                            textRegion.ApplyBullet( mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
+                            line.isUnorderedListStart = false;
+                        }
+                        else if( line.isOrderedListStart )
+                        {
+                            int numLeadIndents = line.leadSpaceCount / 2;
+                            textRegion.ApplyLeadIndent( numLeadIndents );
+                            textRegion.ApplyOrderedNumber( markdown_ + line.orderedListNumStart, markdown_ + line.orderedListNumEnd, mdConfig_.bulletSpacing > 0.0f ? mdConfig_.bulletSpacing : -1.0f );
+                            line.isOrderedListStart = false;
+                        }
                     }
                     link.url.stop = i;
                     if( link.isImage )
@@ -4373,10 +7194,18 @@ namespace ImGui
                         if( p_attr < (int)markdownLength_ && markdown_[p_attr] == '{' )
                         {
                             int closeBrace = -1;
+                            char attrQuote = '\0';
                             for( int k = p_attr + 1; k < (int)markdownLength_; ++k )
                             {
-                                if( markdown_[k] == '}' ) { closeBrace = k; break; }
-                                if( markdown_[k] == '\n' || markdown_[k] == '\r' ) break;
+                                char kc = markdown_[k];
+                                if( kc == '\n' || kc == '\r' ) break;
+                                if( attrQuote != '\0' )
+                                {
+                                    if( kc == attrQuote && markdown_[k - 1] != '\\' ) attrQuote = '\0';
+                                    continue;
+                                }
+                                if( kc == '"' || kc == '\'' ) { attrQuote = kc; continue; }
+                                if( kc == '}' ) { closeBrace = k; break; }
                             }
                             if( closeBrace != -1 )
                             {
@@ -4386,85 +7215,105 @@ namespace ImGui
                             }
                         }
 
-                        bool drawnImage = false;
-                        bool useLinkCallback = false;
                         MarkdownImageData imageData;
                         MarkdownImageCallback* imageCb = mdConfig_.imageCallback ? mdConfig_.imageCallback : GetDefaultMarkdownImageCallback();
+                        std::string combinedUrl;
+                        if( attrStart != -1 && attrEnd > attrStart )
+                        {
+                            combinedUrl.assign( markdown_ + link.url.start, (size_t)link.url.size() );
+                            combinedUrl += ' ';
+                            combinedUrl.append( markdown_ + attrStart, (size_t)( attrEnd - attrStart ) );
+                        }
                         if( imageCb )
                         {
-                            if( attrStart != -1 && attrEnd > attrStart )
+                            if( !combinedUrl.empty() )
                             {
-                                std::string combinedUrl( markdown_ + link.url.start, link.url.size() );
-                                combinedUrl += ' ';
-                                combinedUrl.append( markdown_ + attrStart, attrEnd - attrStart );
                                 imageData = imageCb( { markdown_ + link.text.start, link.text.size(), combinedUrl.c_str(), (int)combinedUrl.length(), mdConfig_.userData, true } );
                             }
                             else
                             {
                                 imageData = imageCb( { markdown_ + link.text.start, link.text.size(), markdown_ + link.url.start, link.url.size(), mdConfig_.userData, true } );
                             }
-                            useLinkCallback = imageData.useLinkCallback;
-                            if( imageData.isValid )
-                            {
-                                ImVec2 render_size = imageData.size;
-                                float avail_w = ImGui::GetContentRegionAvail().x;
-                                if( avail_w > 0.0f && render_size.x > avail_w )
-                                {
-                                    float scale = avail_w / render_size.x;
-                                    render_size.x = avail_w;
-                                    render_size.y = std::round( render_size.y * scale );
-                                }
-                                ImGui::ImGeeCompat::Image( imageData.user_texture_id, render_size, imageData.uv0, imageData.uv1, imageData.tint_col, imageData.border_col );
-                                drawnImage = true;
-                            }
                         }
-                        if( !drawnImage )
+
+                        const MarkdownDetail::MarkdownImageRenderResult imgRes = MarkdownDetail::RenderMarkdownImageElement(
+                            mdConfig_,
+                            imageData,
+                            markdown_ + link.text.start,
+                            link.text.size(),
+                            markdown_ + link.url.start,
+                            link.url.size(),
+                            true );
+
+                        if( imgRes.isBlockFigure )
                         {
-                            // Strip modifiers and angle brackets from display if present (e.g. "<url =200x150>")
-                            int display_url_len = link.url.size();
-                            const char* url_ptr = markdown_ + link.url.start;
-                            if( display_url_len > 0 && *url_ptr == '<' )
+                            int peek = i + 1;
+                            while( peek < (int)markdownLength_ && ( markdown_[peek] == ' ' || markdown_[peek] == '\t' ) )
                             {
-                                ++url_ptr;
-                                --display_url_len;
+                                ++peek;
                             }
-                            for( int ui = 0; ui < display_url_len; ++ui )
+                            if( peek >= (int)markdownLength_ || markdown_[peek] == '\n' || markdown_[peek] == '\r' )
                             {
-                                if( url_ptr[ui] == ' ' || url_ptr[ui] == '\t' || url_ptr[ui] == '>' )
+                                if( peek < (int)markdownLength_ && markdown_[peek] == '\r' ) ++peek;
+                                if( peek < (int)markdownLength_ && markdown_[peek] == '\n' ) ++peek;
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 18900
+                                if( ImGui::GetCurrentWindow()->DC.IsSameLine )
                                 {
-                                    display_url_len = ui;
-                                    break;
+                                    ImGui::NewLine();
                                 }
-                            }
-                            if( imageData.isLoading )
-                            {
-                                ImGui::TextDisabled( "( Loading %.*s... )", display_url_len, url_ptr );
+#endif
+                                textRegion.ResetIndent();
+                                line = Line();
+                                em = Emphasis();
+                                link = Link();
+                                line.lineStart = peek;
+                                line.lastRenderPosition = peek - 1;
+                                i = peek - 1;
+                                continue;
                             }
                             else
                             {
-                                ImGui::Text( "( Image %.*s not loaded )", display_url_len, url_ptr );
-                            }
-                        }
-                        if( ImGui::IsItemHovered() )
-                        {
-                            MarkdownLinkCallback* linkCb = mdConfig_.linkCallback ? mdConfig_.linkCallback : GetDefaultMarkdownLinkCallback();
-                            if( ImGui::IsMouseReleased( 0 ) && linkCb && useLinkCallback )
-                            {
-                                linkCb( { markdown_ + link.text.start, link.text.size(), markdown_ + link.url.start, link.url.size(), mdConfig_.userData, true } );
-                            }
-                            if( link.text.size() > 0 && mdConfig_.tooltipCallback )
-                            {
-                                mdConfig_.tooltipCallback( { { markdown_ + link.text.start, link.text.size(), markdown_ + link.url.start, link.url.size(), mdConfig_.userData, true }, mdConfig_.linkIcon } );
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 18900
+                                if( ImGui::GetCurrentWindow()->DC.IsSameLine )
+                                {
+                                    ImGui::NewLine();
+                                }
+#endif
+                                textRegion.ResetIndent();
+                                line = Line();
+                                em = Emphasis();
+                                link = Link();
+                                line.lineStart = i + 1;
+                                line.lastRenderPosition = i;
+                                continue;
                             }
                         }
                     }
                     else
                     {
-                        textRegion.RenderLinkTextWrapped( markdown_ + link.text.start, markdown_ + link.text.start + link.text.size(), link, markdown_, mdConfig_, &linkHoverStart, false );
+                        if( isEnclosedInEmphasis )
+                        {
+                            MarkdownFormatInfo emFormatInfo;
+                            emFormatInfo.config = &mdConfig_;
+                            emFormatInfo.type = MarkdownFormatType::EMPHASIS;
+                            emFormatInfo.emphasisChar = line.emphasisChar;
+                            emFormatInfo.level = line.emphasisCount;
+                            mdConfig_.formatCallback( emFormatInfo, true );
+                            textRegion.RenderLinkTextWrapped( markdown_ + link.text.start, markdown_ + link.text.start + link.text.size(), link, markdown_, mdConfig_, &linkHoverStart, false );
+                            mdConfig_.formatCallback( emFormatInfo, false );
+                        }
+                        else
+                        {
+                            textRegion.RenderLinkTextWrapped( markdown_ + link.text.start, markdown_ + link.text.start + link.text.size(), link, markdown_, mdConfig_, &linkHoverStart, false );
+                        }
                     }
                     ImGui::SameLine( 0.0f, 0.0f );
                     link = Link();
                     line.lastRenderPosition = i;
+                    if( isEnclosedInEmphasis )
+                    {
+                        em.text.start = i + 1;
+                    }
                     break;
                 }
             }
@@ -4491,9 +7340,7 @@ namespace ImGui
                         && (int)markdownLength_ > next 
                         && markdown_[ next ] != ' '
                         && markdown_[ next ] != '\n'
-					    && markdown_[ next ] != '"'
 					    && markdown_[ next ] != ')'
-					    && markdown_[ next ] != '\''
                         && markdown_[ next ] != '\t' )
                     {
 						em.state = Emphasis::LEFT;
@@ -4643,7 +7490,6 @@ namespace ImGui
             RenderLine( markdown_, line, textRegion, mdConfig_ );
         }
     }
-    } // namespace Markdown
 
     inline bool TextRegion::RenderLinkText( const char* text_, const char* text_end_, const Link& link_,
         const char* markdown_, const MarkdownConfig& mdConfig_, const char** linkHoverStart_ )
@@ -4653,7 +7499,7 @@ namespace ImGui
         formatInfo.type = MarkdownFormatType::LINK;
         mdConfig_.formatCallback( formatInfo, true );
         ImGui::PushTextWrapPos( -1.0f );
-        ImGui::TextUnformatted( text_, text_end_ );
+        MarkdownDetail::RenderTextWithSearchHighlight( text_, text_end_ );
         ImGui::PopTextWrapPos();
 
         bool bThisItemHovered = ImGui::IsItemHovered();
@@ -4686,6 +7532,10 @@ namespace ImGui
         {
             if( wrapWidth < 0.0f )
             {
+                if( text_end_ > text_ )
+                {
+                    MarkdownDetail::PrepareLineStartForFloats();
+                }
                 bool bHovered = RenderLinkText( text_, text_end_, link_, markdown_, mdConfig_, linkHoverStart_ );
                 if( !bHovered && *linkHoverStart_ == markdown_ + link_.text.start )
                 {
@@ -4698,18 +7548,10 @@ namespace ImGui
 #else /* brat's version: */
 		float		scale = ImGui::GetFontScale(false);	  // use parent's scale
 #endif
-            float       lineStartX = ImGui::GetCurrentWindow()->WorkRect.Min.x;
-#if !defined(IMGUI_VERSION_NUM) || IMGUI_VERSION_NUM >= 18000
-            if( ImGuiTable* cur_table = ImGui::GetCurrentTable() )
-            {
-                if( cur_table->CurrentColumn != -1 && cur_table->CurrentColumn < cur_table->ColumnsCount )
-                {
-                    lineStartX = cur_table->Columns[cur_table->CurrentColumn].WorkMinX;
-                }
-            }
-#endif
+            float       lineStartX = 0.0f;
+            float       widthLeft = 0.0f;
+            MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
             float       usedOnLine = ImMax( 0.0f, ImGui::GetCursorScreenPos().x - lineStartX );
-            float       widthLeft = ( wrapWidth > 0.0f ) ? ImMax( 10.0f, wrapWidth - usedOnLine ) : GetContentRegionAvail().x;
             const char* endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
             endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
 
@@ -4729,10 +7571,15 @@ namespace ImGui
                 else if( endLine > first_non_space && endLine < text_end_ )
                 {
                     const char* word_end = first_non_space;
-                    while( word_end < text_end_ && IsCharInsideWord( *word_end ) ) ++word_end;
+                    while( word_end < text_end_ && *word_end != ' ' && *word_end != '\t' && *word_end != '\n' && *word_end != '\r' ) ++word_end;
                     if( endLine < word_end )
                     {
-                        breaks_first_word = true;
+                        const float fullLineWidth = usedOnLine + widthLeft;
+                        const float tokenWidth = ImGui::CalcTextSize( first_non_space, word_end, false ).x;
+                        if( tokenWidth <= fullLineWidth + 0.5f )
+                        {
+                            breaks_first_word = true;
+                        }
                     }
                 }
 
@@ -4741,7 +7588,7 @@ namespace ImGui
                     // Push to next line and suppress inter-item leading space!
                     ImGui::NewLine();
                     text_ = first_non_space;
-                    widthLeft = ( wrapWidth > 0.0f ) ? wrapWidth : ImGui::GetContentRegionAvail().x;
+                    MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
                     endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
                     endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
                 }
@@ -4757,11 +7604,11 @@ namespace ImGui
                     indentX += indentNeeded;
                 }
             }
-            widthLeft = ( wrapWidth > 0.0f ) ? wrapWidth : GetContentRegionAvail().x;
             while( endLine < text_end_ )
             {
                 text_ = endLine;
                 while( text_ < text_end_ && *text_ == ' ' ) { ++text_; }    // skip spaces at start of line
+                MarkdownDetail::ResolveLineFloatGeometry( wrapWidth, lineStartX, widthLeft );
                 endLine = ImGui::MarkdownDetail::CalcWordWrapPositionCompat( ImGui::GetFont(), scale, text_, text_end_, widthLeft );
                 endLine = AdjustWrapForTypography( text_, endLine, text_end_ );
                 if( text_ == endLine && text_ < text_end_ ) 
@@ -4786,7 +7633,7 @@ namespace ImGui
         case MarkdownFormatType::ORDERED_LIST:
             if( markdownFormatInfo_.config && markdownFormatInfo_.config->regularFont )
             {
-                if( start_ ) ImGui::ImGeeCompat::PushFont( markdownFormatInfo_.config->regularFont );
+                if( start_ ) MarkdownDetail::PushMarkdownFont( markdownFormatInfo_.config->regularFont );
                 else         ImGui::PopFont();
             }
             break;
@@ -4798,7 +7645,7 @@ namespace ImGui
                 ImFont* mono_font = markdownFormatInfo_.config ? markdownFormatInfo_.config->monoFont : nullptr;
                 if( mono_font )
                 {
-                    if( start_ ) ImGui::ImGeeCompat::PushFont( mono_font );
+                    if( start_ ) MarkdownDetail::PushMarkdownFont( mono_font );
                     else         ImGui::PopFont();
                 }
                 break;
@@ -4840,7 +7687,7 @@ namespace ImGui
                 ImFont* italic_font = markdownFormatInfo_.config ? markdownFormatInfo_.config->italicFont : nullptr;
                 if( italic_font )
                 {
-                    if( start_ ) ImGui::ImGeeCompat::PushFont( italic_font );
+                    if( start_ ) MarkdownDetail::PushMarkdownFont( italic_font );
                     else         ImGui::PopFont();
                 }
                 else
@@ -4865,7 +7712,7 @@ namespace ImGui
                 {
                     if( bi_font )
                     {
-                        ImGui::ImGeeCompat::PushFont( bi_font );
+                        MarkdownDetail::PushMarkdownFont( bi_font );
                     }
                 }
                 else
@@ -4888,7 +7735,7 @@ namespace ImGui
 			    {
 				    if( bold_font )
 				    {
-					    ImGui::ImGeeCompat::PushFont( bold_font );
+					    MarkdownDetail::PushMarkdownFont( bold_font );
 				    }
 			    }
                 else
@@ -4943,7 +7790,23 @@ namespace ImGui
             {
                 if( fmt.separator )
                 {
-                    ImGui::Separator();
+                    MarkdownDetail::FloatLayoutScope* fl_scope = MarkdownDetail::GetActiveFloatScope();
+                    float left_in = 0.0f, right_in = 0.0f;
+                    const float sep_y = ImGui::GetCursorScreenPos().y;
+                    if( fl_scope && MarkdownDetail::QueryFloatBandAtY( sep_y, 2.0f, left_in, right_in ) )
+                    {
+                        const float x1 = fl_scope->containerLeftX + left_in;
+                        const float x2 = fl_scope->containerRightX - right_in;
+                        if( x2 > x1 + 4.0f )
+                        {
+                            ImGui::GetWindowDrawList()->AddLine( ImVec2( x1, sep_y ), ImVec2( x2, sep_y ), ImGui::GetColorU32( ImGuiCol_Separator ), 1.0f );
+                            ImGui::Dummy( ImVec2( 0.0f, ImMax( 2.0f, ImGui::GetStyle().ItemSpacing.y * 0.5f ) ) );
+                        }
+                    }
+                    else
+                    {
+                        ImGui::Separator();
+                    }
                 }
                 else
                 {
@@ -5070,7 +7933,7 @@ namespace ImGui
 
         if( search_end > search_start )
         {
-            std::string search_slice = markdownText.substr( search_start, search_end - search_start );
+            std::string search_slice = markdownText.substr( static_cast<size_t>( search_start ), static_cast<size_t>( search_end - search_start ) );
             size_t found_pos = search_slice.find( "<!-- table-state:" );
             if( found_pos == std::string::npos )
             {
@@ -5098,21 +7961,21 @@ namespace ImGui
                 size_t close_pos = search_slice.find( "-->", found_pos );
                 if( close_pos != std::string::npos )
                 {
-                    existing_comment_start = (int)( search_start + found_pos );
-                    existing_comment_end = (int)( search_start + close_pos + 3 );
+                    existing_comment_start = static_cast<int>( static_cast<size_t>( search_start ) + found_pos );
+                    existing_comment_end = static_cast<int>( static_cast<size_t>( search_start ) + close_pos + 3u );
 
                     // Include surrounding line delimiters
                     int line_start = existing_comment_start;
-                    while( line_start > 0 && markdownText[line_start - 1] != '\n' && markdownText[line_start - 1] != '\r' )
+                    while( line_start > 0 && markdownText[static_cast<size_t>( line_start - 1 )] != '\n' && markdownText[static_cast<size_t>( line_start - 1 )] != '\r' )
                     {
-                        if( markdownText[line_start - 1] == ' ' || markdownText[line_start - 1] == '\t' )
+                        if( markdownText[static_cast<size_t>( line_start - 1 )] == ' ' || markdownText[static_cast<size_t>( line_start - 1 )] == '\t' )
                             --line_start;
                         else
                             break;
                     }
                     int line_end = existing_comment_end;
-                    if( line_end < text_len && markdownText[line_end] == '\r' ) ++line_end;
-                    if( line_end < text_len && markdownText[line_end] == '\n' ) ++line_end;
+                    if( line_end < text_len && markdownText[static_cast<size_t>( line_end )] == '\r' ) ++line_end;
+                    if( line_end < text_len && markdownText[static_cast<size_t>( line_end )] == '\n' ) ++line_end;
 
                     existing_comment_start = line_start;
                     existing_comment_end = line_end;
@@ -5126,24 +7989,24 @@ namespace ImGui
         {
             if( new_directive.empty() )
             {
-                result.erase( existing_comment_start, existing_comment_end - existing_comment_start );
+                result.erase( static_cast<size_t>( existing_comment_start ), static_cast<size_t>( existing_comment_end - existing_comment_start ) );
             }
             else
             {
                 std::string rep = new_directive + "\n";
-                result.replace( existing_comment_start, existing_comment_end - existing_comment_start, rep );
+                result.replace( static_cast<size_t>( existing_comment_start ), static_cast<size_t>( existing_comment_end - existing_comment_start ), rep );
             }
         }
         else if( !new_directive.empty() )
         {
             int ins_pos = ( t_end > 0 && t_end <= text_len ) ? t_end : r_end;
-            while( ins_pos < text_len && markdownText[ins_pos] != '\n' && markdownText[ins_pos] != '\r' )
+            while( ins_pos < text_len && markdownText[static_cast<size_t>( ins_pos )] != '\n' && markdownText[static_cast<size_t>( ins_pos )] != '\r' )
                 ++ins_pos;
-            if( ins_pos < text_len && markdownText[ins_pos] == '\r' ) ++ins_pos;
-            if( ins_pos < text_len && markdownText[ins_pos] == '\n' ) ++ins_pos;
+            if( ins_pos < text_len && markdownText[static_cast<size_t>( ins_pos )] == '\r' ) ++ins_pos;
+            if( ins_pos < text_len && markdownText[static_cast<size_t>( ins_pos )] == '\n' ) ++ins_pos;
 
             std::string ins = new_directive + "\n";
-            result.insert( ins_pos, ins );
+            result.insert( static_cast<size_t>( ins_pos ), ins );
         }
 
         return result;
@@ -5154,6 +8017,58 @@ namespace ImGui
 #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
 #pragma pop_macro("max")
 #pragma pop_macro("min")
+#endif
+
+#define IMGUI_MARKDOWN_READY 1
+
+#if defined(IMGUI_FONT_ROLES_H) && !defined(IMGUI_MARKDOWN_CAPTION_FONT_BRIDGE_DEFINED)
+#define IMGUI_MARKDOWN_CAPTION_FONT_BRIDGE_DEFINED
+namespace ImGui {
+namespace MarkdownDetail {
+    inline ImFont* ResolveCaptionFontViaTypographyRole() {
+        if( ImFont* explicit_small = ImGui::Detail::GetFontRoleSlot( ImGui::ImFontRole::Small ) ) {
+            return explicit_small;
+        }
+        if( ImGui::GetCurrentContext() ) {
+            ImGuiIO& io = ImGui::GetIO();
+            if( io.Fonts && (int)ImGui::ImFontRole::Small < io.Fonts->Fonts.Size ) {
+                return io.Fonts->Fonts[(int)ImGui::ImFontRole::Small];
+            }
+        }
+        return nullptr;
+    }
+    struct MarkdownCaptionFontBridgeRunner {
+        MarkdownCaptionFontBridgeRunner() {
+            GetCaptionFontResolver() = &ResolveCaptionFontViaTypographyRole;
+        }
+    };
+    static MarkdownCaptionFontBridgeRunner s_MarkdownCaptionFontBridgeRunner;
+} // namespace MarkdownDetail
+} // namespace ImGui
+#endif
+
+#if defined(IMGUI_ICONS_H) && defined(CONTRIB_ICONS_AVAILABLE) && !defined(IMGUI_MARKDOWN_ICONS_BRIDGE_DEFINED)
+#define IMGUI_MARKDOWN_ICONS_BRIDGE_DEFINED
+namespace ImGui {
+namespace MarkdownDetail {
+    struct MarkdownVectorIconBridgeRunner {
+        MarkdownVectorIconBridgeRunner() {
+            GetDrawVectorIconFn() = &ImGui::DrawVectorIcon;
+        }
+    };
+    static MarkdownVectorIconBridgeRunner s_MarkdownVectorIconBridgeRunner;
+} // namespace MarkdownDetail
+} // namespace ImGui
+#endif
+
+#if defined(IMGUI_CLICKABLE_LINKS_READY) && !defined(IMGUI_MARKDOWN_AUTO_LINK_BRIDGED)
+#if defined(__has_include)
+#if __has_include("../../widgets/imgui_clickable_links.h")
+#include "../../widgets/imgui_clickable_links.h"
+#elif __has_include("imgui_clickable_links.h")
+#include "imgui_clickable_links.h"
+#endif
+#endif
 #endif
 
 #endif // IMGUI_MARKDOWN_H

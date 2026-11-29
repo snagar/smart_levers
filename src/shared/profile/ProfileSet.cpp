@@ -182,7 +182,7 @@ void ProfileSet::SetAircraft_cai(const Aircraft& aircraft)
         mConfirmed = Active_cai() && Active_cai()->WasUsedIn_cai(aircraft.acf);
         LOG_INFO("aircraft {} ({} engines): profile {}", aircraft.name, aircraft.engines,
                  !Active_cai() ? std::string("none") : mConfirmed ? "\"" + Active_cai()->name + "\" (used here before)"
-                                                                  : "\"" + Active_cai()->name + "\" waits for \"Use on this aircraft\"");
+                                                                  : "\"" + Active_cai()->name + "\" waits for \"Activate profile on this aircraft\"");
     }
 }
 

@@ -267,8 +267,8 @@ add_library(${PROJECT_NAME} MODULE
     # Screens: one folder each
     src/profiles/ProfilesPage.cpp
     src/profiles/ProfilesPage.h
-    src/levers/AddLeverPage.cpp
-    src/levers/AddLeverPage.h
+    src/levers/LeversPage.cpp
+    src/levers/LeversPage.h
     src/mappings/MappingsPage.cpp
     src/mappings/MappingsPage.h
     src/live/LivePage.cpp
@@ -294,6 +294,8 @@ add_library(${PROJECT_NAME} MODULE
     src/shared/xp/XPlane.cpp
     src/shared/xp/XPlane.h)
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# ImGee (in ImgWindow's contrib/): header-only parts, e.g. extensions/TimedTooltip/imgui_tooltip_ext.h.
+target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee")
 if(MSVC)
     # /Zc:preprocessor: the standard preprocessor (the LOG_* macros use __VA_OPT__).
     target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive- /Zc:preprocessor /Zc:__cplusplus)

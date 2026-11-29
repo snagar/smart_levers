@@ -35,7 +35,9 @@
 
 #pragma once
 
-#if !defined(CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+#if !defined(IMGEE_DISABLE_WIDGETS) && \
+    !defined(IMGEE_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+    !defined(CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS) && \
     !defined(IMGUI_CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS) && \
     !defined(IMGUI_DISABLE_CONTRIB_MOUSE_WHEEL_CONTROLS) && \
     !defined(IMGUI_DISABLE_MOUSE_WHEEL_CONTROLS) && \
@@ -54,10 +56,24 @@
 #endif
 
 #include "imgui.h"
+#ifndef IMGUI_CONTRIB_INTERNAL_INCLUDED
+  #if defined(__has_include)
+    #if __has_include("imgui_internal.h")
+      #include "imgui_internal.h"
+      #define IMGUI_CONTRIB_INTERNAL_INCLUDED 1
+    #endif
+  #endif
+#else
+  #if defined(__has_include)
+    #if __has_include("imgui_internal.h")
+      #include "imgui_internal.h"
+    #endif
+  #endif
+#endif
 #include <cmath>
 
 #if !defined(IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER)
-  #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18500
+  #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18400
     #define IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER() do { if (GImGui->CurrentWindow) GImGui->CurrentWindow->DC.LastItemStatusFlags &= ~ImGuiItemStatusFlags_HoveredRect; } while (0)
   #else
     #define IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER() do { GImGui->LastItemData.StatusFlags &= ~ImGuiItemStatusFlags_HoveredRect; } while (0)
@@ -114,7 +130,7 @@ namespace ImGui {
 #endif
 #endif
 
-#if !defined(IMGUI_CONTRIB_DISABLE_RESET_UNDO) && !defined(CONTRIB_DISABLE_RESET_UNDO)
+#if !defined(IMGEE_DISABLE_RESET_UNDO) && !defined(IMGUI_CONTRIB_DISABLE_RESET_UNDO) && !defined(CONTRIB_DISABLE_RESET_UNDO)
 #define IMGUI_CONTRIB_DEFAULT_RESET_UNDO_ENABLED true
 #else
 #define IMGUI_CONTRIB_DEFAULT_RESET_UNDO_ENABLED false
@@ -277,10 +293,46 @@ namespace Detail {
 } // namespace ImGui
 #endif // IMGUI_LINK_CLICK_RESULT_DEFINED
 
-#if !defined(IMGUI_TOOLTIP_EXT_H) && defined(__has_include)
-#if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
-#include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
+#if !defined(IMGUI_TOOLTIP_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && \
+    !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    defined(__has_include)
+    #if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
+        #include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
+    #elif __has_include("imgui_tooltip_ext.h")
+        #include "imgui_tooltip_ext.h"
+    #endif
 #endif
+
+#if !defined(IMGUI_MARKDOWN_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_MARKDOWN) && \
+    !defined(CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_CONTRIB_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_MARKDOWN) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_MARKDOWN) && \
+    defined(__has_include)
+    #if __has_include("../extensions/Markdown/imgui_markdown_ext.h")
+        #include "../extensions/Markdown/imgui_markdown_ext.h"
+    #elif __has_include("imgui_markdown_ext.h")
+        #include "imgui_markdown_ext.h"
+    #endif
 #endif
 
 // ============================================================================
@@ -291,7 +343,7 @@ namespace Detail {
 // controls if the cursor passes over a wheel-enabled widget. To prevent this,
 // discrete widgets automatically refuse wheel inputs and suppress custom cursors
 // when the viewport is scrollable, giving Dear ImGui's window scrolling priority.
-// Opt-out compile-time: #define CONTRIB_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT
+// Opt-out compile-time: #define IMGEE_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT
 // Opt-out runtime:      ImGui::SetMouseWheelAutoDefeat(false);
 // ============================================================================
 #ifndef IMGUI_CONTRIB_WINDOW_SCROLLABLE_Y_DEFINED
@@ -302,9 +354,6 @@ namespace Detail {
     #if __has_include("imgui_internal.h")
       #include "imgui_internal.h"
       #define IMGUI_CONTRIB_INTERNAL_INCLUDED 1
-    #endif
-    #if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
-      #include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
     #endif
   #endif
 #endif
@@ -321,7 +370,8 @@ namespace Contrib {
     }
 
     inline bool IsCurrentWindowScrollableY() {
-#if defined(CONTRIB_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT) || \
+#if defined(IMGEE_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT) || \
+    defined(CONTRIB_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT) || \
     defined(IMGUI_CONTRIB_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT) || \
     defined(IMGUI_DISABLE_MOUSE_WHEEL_SCROLL_DEFEAT)
         return false;
@@ -445,6 +495,14 @@ namespace ImGui {
             return GetMouseWheelEither(consume);
         }
 
+        inline float WheelStepModifier(const ImGuiIO& io)
+        {
+            float speed_mult = 1.0f;
+            if (io.KeyShift) speed_mult = 0.25f;                // Shift    = fine adjustment
+            if (io.KeyCtrl || io.KeySuper) speed_mult = 4.0f;   // Ctrl/Cmd = coarse adjustment
+            return speed_mult;
+        }
+
         inline bool AdjustFloat(float* valRef,
                                 float minVal = 0.0f,
                                 float maxVal = 1.0f,
@@ -479,8 +537,9 @@ namespace ImGui {
 #if defined(IMGUI_TOOLTIP_EXT_H)
                 TimedTooltip::ClearActiveTooltip();
 #endif
+                float eff_scale = scale * WheelStepModifier(io);
                 float prev = *valRef;
-                float next = *valRef + scale * clicks;
+                float next = *valRef + eff_scale * clicks;
                 float lower = (std::min)(minVal, maxVal);
                 float upper = (std::max)(minVal, maxVal);
                 *valRef = (lower < upper) ? Clamp(next, lower, upper) : lower;
@@ -533,7 +592,8 @@ namespace ImGui {
 #if defined(IMGUI_TOOLTIP_EXT_H)
                 TimedTooltip::ClearActiveTooltip();
 #endif
-                int delta = (int)std::round(scale * clicks);
+                float eff_scale = scale * WheelStepModifier(io);
+                int delta = (int)std::round(eff_scale * clicks);
                 if (delta == 0) delta = (clicks < 0.0f) ? -1 : 1;
 
                 int prev = *valRef;
@@ -595,10 +655,9 @@ namespace ImGui {
 #elif defined(IMGUI_TOOLTIP_EXT_H)
             TimedTooltip::TextProxy(id, is_hovered, "%s", text);
 #else
+            // Strict silent fallback when TimedTooltip is disabled (UX Manifesto Tenet VI)
             (void)id;
-            if (is_hovered) {
-                SetTooltip("%s", text);
-            }
+            (void)is_hovered;
 #endif
         }
 
@@ -606,15 +665,16 @@ namespace ImGui {
         {
             if (!text || text[0] == '\0') return;
 #if defined(IMGUI_MARKDOWN_EXT_H) && defined(IMGUI_TOOLTIP_EXT_H)
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(true);
             (void)is_hovered;
             TimedTooltip::TextMD("%s", text);
 #elif defined(IMGUI_TOOLTIP_EXT_H)
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(true);
             (void)is_hovered;
             TimedTooltip::Text("%s", text);
 #else
-            if (is_hovered) {
-                SetTooltip("%s", text);
-            }
+            // Strict silent fallback when TimedTooltip is disabled (UX Manifesto Tenet VI)
+            (void)is_hovered;
 #endif
         }
 
@@ -899,7 +959,8 @@ namespace ImGui {
     // Returns mouse-wheel clicks for the current frame. When 'consume' is true,
     // zeroes out GetIO().MouseWheel / MouseWheelH so parent scrollable windows
     // do not scroll while the user is adjusting a hovered widget.
-#if !defined(CONTRIB_DISABLE_GET_MOUSE_WHEEL) && \
+#if !defined(IMGEE_DISABLE_GET_MOUSE_WHEEL) && \
+    !defined(CONTRIB_DISABLE_GET_MOUSE_WHEEL) && \
     !defined(IMGUI_CONTRIB_DISABLE_GET_MOUSE_WHEEL) && \
     !defined(IMGUI_DISABLE_CONTRIB_GET_MOUSE_WHEEL) && \
     !defined(IMGUI_DISABLE_GET_MOUSE_WHEEL) && \
@@ -934,7 +995,8 @@ namespace ImGui {
     // -------------------------------------------------------------------------
     // 1. AdjustItemOnMouseWheel Chaser (Continuous Scalar Ranges: Slider*, Drag*)
     // -------------------------------------------------------------------------
-#if !defined(CONTRIB_DISABLE_ADJUST_MOUSE_WHEEL) && \
+#if !defined(IMGEE_DISABLE_ADJUST_MOUSE_WHEEL) && \
+    !defined(CONTRIB_DISABLE_ADJUST_MOUSE_WHEEL) && \
     !defined(CONTRIB_DISABLE_ADJUST_ITEM_ON_MOUSE_WHEEL) && \
     !defined(IMGUI_CONTRIB_DISABLE_ADJUST_MOUSE_WHEEL) && \
     !defined(IMGUI_DISABLE_CONTRIB_ADJUST_MOUSE_WHEEL) && \
@@ -947,7 +1009,8 @@ namespace ImGui {
     // Attaches to any preceding range item (SliderFloat, SliderInt, DragFloat,
     // DragInt, etc.) via IsItemHovered().
     // Inspects mouse-wheel delta (vertical or horizontal), applies scaled step
-    // increments/decrements with boundary clamping, and consumes the wheel event.
+    // increments/decrements with boundary clamping (Shift = 0.25x fine,
+    // Ctrl/Cmd [io.KeyCtrl || io.KeySuper] = 4.0x coarse), and consumes the wheel event.
     // Option C: Shows the East-West resize cursor (ImGuiMouseCursor_ResizeEW)
     // strictly when the mouse hovers over the physical control box (not label).
     //
@@ -971,7 +1034,8 @@ namespace ImGui {
     }
 #endif // !CONTRIB_DISABLE_ADJUST_MOUSE_WHEEL
 
-#if !defined(CONTRIB_DISABLE_CYCLE_MOUSE_WHEEL) && \
+#if !defined(IMGEE_DISABLE_CYCLE_MOUSE_WHEEL) && \
+    !defined(CONTRIB_DISABLE_CYCLE_MOUSE_WHEEL) && \
     !defined(CONTRIB_DISABLE_CYCLE_ITEM_ON_MOUSE_WHEEL) && \
     !defined(IMGUI_CONTRIB_DISABLE_CYCLE_MOUSE_WHEEL) && \
     !defined(IMGUI_DISABLE_CONTRIB_CYCLE_MOUSE_WHEEL) && \
@@ -1452,67 +1516,63 @@ namespace ImGui {
 
             const float kPI = 3.14159265f;
             const float a_tail = 0.28f * kPI;
-            const float a_head = 1.62f * kPI;
-            draw_list->PathArcTo(center, radius, a_tail, a_head, 16);
+            const float a_neck = 1.54f * kPI; // back of arrowhead sits directly on the circle here
+            const float a_stroke_end = a_neck + 0.10f; // extend stroke slightly inside triangle body
+            draw_list->PathArcTo(center, radius, a_tail, a_stroke_end, 16);
 #if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
             draw_list->PathStroke(icon_col, thickness, 0);
 #else
             draw_list->PathStroke(icon_col, 0, thickness);
 #endif
 
-            // Tangent-aligned arrowhead at a_head pointing clockwise (increasing angle):
-            float cos_a = std::cos(a_head);
-            float sin_a = std::sin(a_head);
-            float tx = -sin_a; // unit tangent in clockwise (increasing angle) direction
-            float ty =  cos_a;
-            float nx =  cos_a; // unit outward normal
-            float ny =  sin_a;
+            const float a_dir = a_neck + 0.08f;
+            const float cos_d = std::cos(a_dir);
+            const float sin_d = std::sin(a_dir);
+            const float tx = -sin_d; // unit tangent in clockwise (increasing angle) direction
+            const float ty =  cos_d;
+            const float nx =  cos_d; // unit outward normal
+            const float ny =  sin_d;
 
-            ImVec2 base(center.x + radius * cos_a, center.y + radius * sin_a);
-            float arrow_len = radius * 0.95f;
-            float arrow_w   = radius * 0.68f;
-            ImVec2 tip(base.x + tx * (arrow_len * 0.65f), base.y + ty * (arrow_len * 0.65f));
-            ImVec2 back(base.x - tx * (arrow_len * 0.35f), base.y - ty * (arrow_len * 0.35f));
+            const float arrow_len = radius * 0.95f;
+            const float arrow_w   = radius * 0.66f;
+            ImVec2 back(center.x + radius * std::cos(a_neck), center.y + radius * std::sin(a_neck));
+            ImVec2 tip(back.x + tx * arrow_len, back.y + ty * arrow_len);
             ImVec2 p1(back.x + nx * arrow_w, back.y + ny * arrow_w);
             ImVec2 p2(back.x - nx * arrow_w, back.y - ny * arrow_w);
-            draw_list->AddTriangleFilled(tip, p1, p2, icon_col);
+            // Clockwise winding in screen space (+Y down): (tip, p2, p1)
+            draw_list->AddTriangleFilled(tip, p2, p1, icon_col);
         } else {
             // Draw counter-clockwise undo circular arc (matching ICON_FA_UNDO / U+21BA):
-            // In ImGui screen coordinates (+Y down):
-            //   -0.62*PI is ~10:45 (top-left arrowhead), -0.50*PI is 12:00 (top),
-            //    0.00*PI is  3:00 (right),              +0.50*PI is  6:00 (bottom),
-            //   +0.72*PI is ~7:30 (bottom-left tail).
-            // Thus the arch sits on the right/top/bottom with the open gap on the left,
-            // sweeping counter-clockwise from bottom-left around the right to top-left!
             ImVec2 center(p.x + width * 0.52f, p.y + height * 0.52f);
             float radius = height * 0.25f;
             float thickness = (std::max)(1.2f, height * 0.095f);
 
             const float kPI = 3.14159265f;
-            const float a_head = -0.62f * kPI;
+            const float a_neck = -0.54f * kPI; // back of arrowhead sits directly on the circle here
+            const float a_stroke_start = a_neck - 0.10f; // extend stroke slightly inside triangle body
             const float a_tail =  0.72f * kPI;
-            draw_list->PathArcTo(center, radius, a_head, a_tail, 16);
+            draw_list->PathArcTo(center, radius, a_stroke_start, a_tail, 16);
 #if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
             draw_list->PathStroke(icon_col, thickness, 0);
 #else
             draw_list->PathStroke(icon_col, 0, thickness);
 #endif
 
-            // Tangent-aligned arrowhead at a_head pointing counter-clockwise (decreasing angle):
-            float cos_a = std::cos(a_head);
-            float sin_a = std::sin(a_head);
-            float tx =  sin_a; // unit tangent in counter-clockwise (decreasing angle) direction
-            float ty = -cos_a;
-            float nx =  cos_a; // unit outward normal
-            float ny =  sin_a;
+            const float a_dir = a_neck - 0.08f;
+            const float cos_d = std::cos(a_dir);
+            const float sin_d = std::sin(a_dir);
+            const float tx =  sin_d; // unit tangent in counter-clockwise (decreasing angle) direction
+            const float ty = -cos_d;
+            const float nx =  cos_d; // unit outward normal
+            const float ny =  sin_d;
 
-            ImVec2 base(center.x + radius * cos_a, center.y + radius * sin_a);
-            float arrow_len = radius * 0.95f;
-            float arrow_w   = radius * 0.68f;
-            ImVec2 tip(base.x + tx * (arrow_len * 0.65f), base.y + ty * (arrow_len * 0.65f));
-            ImVec2 back(base.x - tx * (arrow_len * 0.35f), base.y - ty * (arrow_len * 0.35f));
+            const float arrow_len = radius * 0.95f;
+            const float arrow_w   = radius * 0.66f;
+            ImVec2 back(center.x + radius * std::cos(a_neck), center.y + radius * std::sin(a_neck));
+            ImVec2 tip(back.x + tx * arrow_len, back.y + ty * arrow_len);
             ImVec2 p1(back.x + nx * arrow_w, back.y + ny * arrow_w);
             ImVec2 p2(back.x - nx * arrow_w, back.y - ny * arrow_w);
+            // Clockwise winding in screen space (+Y down): (tip, p1, p2)
             draw_list->AddTriangleFilled(tip, p1, p2, icon_col);
         }
 
@@ -1588,7 +1648,8 @@ namespace ImGui {
     // -------------------------------------------------------------------------
     // 5. PercentSlider (0.0 .. 1.0 displayed as 0% .. 100%, with Mouse-Wheel)
     // -------------------------------------------------------------------------
-#if !defined(CONTRIB_DISABLE_PERCENT_SLIDER) && \
+#if !defined(IMGEE_DISABLE_PERCENT_SLIDER) && \
+    !defined(CONTRIB_DISABLE_PERCENT_SLIDER) && \
     !defined(IMGUI_CONTRIB_DISABLE_PERCENT_SLIDER) && \
     !defined(IMGUI_DISABLE_CONTRIB_PERCENT_SLIDER) && \
     !defined(IMGUI_DISABLE_PERCENT_SLIDER) && \
@@ -1613,7 +1674,8 @@ namespace ImGui {
         return changed;
     }
 
-#if !defined(CONTRIB_DISABLE_SLIDER_PERCENT) && \
+#if !defined(IMGEE_DISABLE_SLIDER_PERCENT) && \
+    !defined(CONTRIB_DISABLE_SLIDER_PERCENT) && \
     !defined(IMGUI_CONTRIB_DISABLE_SLIDER_PERCENT) && \
     !defined(IMGUI_DISABLE_CONTRIB_SLIDER_PERCENT) && \
     !defined(IMGUI_DISABLE_SLIDER_PERCENT) && \
@@ -1706,21 +1768,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            std::snprintf(val_str, sizeof(val_str), format, v_default);
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
-            } else if (can_restore) {
-                char prev_str[64];
-                std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        char default_buf[256];
+        char val_str[64];
+        std::snprintf(val_str, sizeof(val_str), format, v_default);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);
@@ -1815,21 +1877,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            std::snprintf(val_str, sizeof(val_str), format, v_default);
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
-            } else if (can_restore) {
-                char prev_str[64];
-                std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        char default_buf[256];
+        char val_str[64];
+        std::snprintf(val_str, sizeof(val_str), format, v_default);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);
@@ -1927,21 +1989,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            std::snprintf(val_str, sizeof(val_str), format, v_default * 100.0f);
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
-            } else if (can_restore) {
-                char prev_str[64];
-                std::snprintf(prev_str, sizeof(prev_str), format, restore_val * 100.0f);
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        char default_buf[256];
+        char val_str[64];
+        std::snprintf(val_str, sizeof(val_str), format, v_default * 100.0f);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            std::snprintf(prev_str, sizeof(prev_str), format, restore_val * 100.0f);
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);
@@ -2040,21 +2102,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            std::snprintf(val_str, sizeof(val_str), format, v_default);
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
-            } else if (can_restore) {
-                char prev_str[64];
-                std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        char default_buf[256];
+        char val_str[64];
+        std::snprintf(val_str, sizeof(val_str), format, v_default);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);
@@ -2151,21 +2213,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            std::snprintf(val_str, sizeof(val_str), format, v_default);
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
-            } else if (can_restore) {
-                char prev_str[64];
-                std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        char default_buf[256];
+        char val_str[64];
+        std::snprintf(val_str, sizeof(val_str), format, v_default);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            std::snprintf(prev_str, sizeof(prev_str), format, restore_val);
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);
@@ -2248,7 +2310,8 @@ namespace ImGui {
         return DragWithReset(label, v, v_default, v_speed, v_min, v_max, format, flags, wheel_step, reset_tooltip, v_last);
     }
 
-#if !defined(CONTRIB_DISABLE_MOUSE_WHEEL_COMBO) && \
+#if !defined(IMGEE_DISABLE_MOUSE_WHEEL_COMBO) && \
+    !defined(CONTRIB_DISABLE_MOUSE_WHEEL_COMBO) && \
     !defined(IMGUI_CONTRIB_DISABLE_MOUSE_WHEEL_COMBO) && \
     !defined(IMGUI_DISABLE_CONTRIB_MOUSE_WHEEL_COMBO) && \
     !defined(IMGUI_DISABLE_MOUSE_WHEEL_COMBO) && \
@@ -2405,21 +2468,21 @@ namespace ImGui {
         }
         bool reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            const char* def_name = (clamped_default >= 0 && clamped_default < items_count && items[clamped_default])
-                                   ? items[clamped_default] : "default";
-            if (is_modified) {
-                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", def_name);
-            } else if (can_restore) {
-                const char* prev_name = (restore_item >= 0 && restore_item < items_count && items[restore_item])
-                                        ? items[restore_item] : "previous";
-                std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", def_name, prev_name);
+        char default_buf[256];
+        const char* def_name = (clamped_default >= 0 && clamped_default < items_count && items[clamped_default])
+                               ? items[clamped_default] : "default";
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                std::snprintf(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", def_name);
+                std::snprintf(default_buf, sizeof(default_buf), "Click to revert to default (%s).", def_name);
             }
+        } else if (can_restore) {
+            const char* prev_name = (restore_item >= 0 && restore_item < items_count && items[restore_item])
+                                    ? items[restore_item] : "previous";
+            std::snprintf(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", def_name, prev_name);
+        } else {
+            std::snprintf(default_buf, sizeof(default_buf), "Already at default (%s).", def_name);
         }
 
         WheelSliderDetail::AttachTooltip(default_buf, reset_hovered);

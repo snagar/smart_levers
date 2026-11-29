@@ -39,7 +39,7 @@ void AddLeverPage::ui_draw_cai()
 {
     profile::Profile* p = mCtx.profiles.Active_cai();
     if (!p) {
-        ui::ui_wrapped_text_cai("First pick a profile and press \"Use on this aircraft\" (step 1).", &ui::theme::kChangedText);
+        ui::ui_wrapped_text_cai("First pick a profile and press \"Activate profile on this aircraft\" (step 1).", &ui::theme::kChangedText);
         if (ui::ui_button_cai("Go to step 1"))
             mCtx.show(Page::Profiles);
         return;
@@ -53,23 +53,53 @@ void AddLeverPage::ui_draw_cai()
     }
     const int learned = mLearner.Best_cai(info::kLearnMinMove);
     const int best = mPicked >= 0 ? mPicked : learned;
+    const profile::Lever* taken = nullptr;                   // the lever that already has this axis
+    for (const profile::Lever& lever : p->levers)
+        if (best >= 0 && lever.axis == best)
+            taken = &lever;
+    const std::string name(Utils::Trim_cai(mName));
+    const profile::Lever* sameName = nullptr;                // another lever with this name
+    for (const profile::Lever& lever : p->levers)
+        if (!name.empty() && Utils::Lower_cai(lever.name) == Utils::Lower_cai(name))
+            sameName = &lever;
 
     ImGui::TextUnformatted(fmt::format("Add a lever to \"{}\": move the physical lever", p->name).c_str());
     ImGui::SameLine();
     ui::ui_help_marker_cai("Move the lever from one end to the other. The axis that moves most is picked; or click a row. "
                            "An axis bound to the throttle in X-Plane is fine: Smart Levers takes the throttles over.\n\n"
-                           "\"Role\" is X-Plane's own binding number for the axis. \"Write the axes to the log\" helps us "
-                           "match the numbers to the names in X-Plane's joystick settings.");
-    const std::string status = best < 0 ? std::string(ICON_FA_DOT_CIRCLE "  Listening... move the lever all the way")
-                               : mPicked >= 0 ? fmt::format(ICON_FA_HAND_POINTER "  Picked by you: axis {}", best)
-                                              : fmt::format(ICON_FA_CHECK "  Found: axis {} (moved {:.0f} %)", best, mLearner.Moved_cai(best) * 100.0f);
-    ui::ui_status_strip_cai(status, best < 0 ? ui::theme::kPopupBg : ui::theme::kSaved, best < 0 ? ui::theme::kText : ui::theme::kTextOnColor,
-                            ImGui::GetContentRegionAvail().x);
+                           "An axis that is already a lever of this profile cannot be picked again: remove that lever "
+                           "on step 3 first.\n\n\"Role\" is the number X-Plane uses for the axis's binding in its joystick "
+                           "settings (0 or none = not bound).");
+    // The status, and Listen again on the same line.
+    std::string status;
+    ImVec4 statusBg = ui::theme::kPopupBg, statusText = ui::theme::kText;
+    if (best < 0) {
+        status = ICON_FA_DOT_CIRCLE "  Listening... move the lever all the way";
+    } else if (taken) {
+        status = fmt::format(ICON_FA_EXCLAMATION_TRIANGLE "  Axis {} is already \"{}\": remove it on step 3 to map it again", best,
+                             taken->name);
+        statusBg = ui::theme::kChanged;
+        statusText = ui::theme::kTextOnColor;
+    } else {
+        status = mPicked >= 0 ? fmt::format(ICON_FA_CHECK "  Picked: axis {} (you clicked it)", best)
+                              : fmt::format(ICON_FA_CHECK "  Found and picked: axis {} (moved {:.0f} %)", best,
+                                            mLearner.Moved_cai(best) * 100.0f);
+        statusBg = ui::theme::kSaved;
+        statusText = ui::theme::kTextOnColor;
+    }
+    const char* again = ICON_FA_REDO " Listen again";
+    const float againW = ImGui::CalcTextSize(again).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ui::ui_status_strip_cai(status, statusBg, statusText, ImGui::GetContentRegionAvail().x - againW - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SameLine();
+    if (ui::ui_button_cai(again, ImVec2(againW, 0)))
+        Restart_cai();
+
     const float bottom = ImGui::GetFrameHeightWithSpacing() * 2.0f + 4.0f;
     ImGui::BeginChild("##axes", ImVec2(0.0f, -bottom), ImGuiChildFlags_Borders);
     ui_axes_cai(best);
     ImGui::EndChild();
 
+    // Name, Reversed, the log button.
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Name");
     ImGui::SameLine();
@@ -80,18 +110,33 @@ void AddLeverPage::ui_draw_cai()
     ImGui::SameLine();
     ui::ui_help_marker_cai("Tick it when the hardware reads backwards (forward gives smaller numbers). It applies to "
                            "everything this lever drives. To turn one output around, use Invert on step 3.");
-    if (ui::ui_button_cai(ICON_FA_REDO " Listen again"))
-        Restart_cai();
     ImGui::SameLine();
-    if (ui::ui_button_cai("Write the axes to the log")) {
+    if (ui::ui_button_cai("Axes to log")) {
         mCtx.axes.WriteToLog_cai();
         mCtx.Say_cai("The axes are in smart_levers.log");
     }
-    const std::string use = best >= 0 ? fmt::format("Use axis {}", best) : std::string("Use axis -");
-    const bool named = !std::string(Utils::Trim_cai(mName)).empty();
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(use.c_str()).x - 16.0f));
-    if (ui::ui_color_button_cai(use.c_str(), ImVec2(0, 0), ui::theme::kChanged, best >= 0 && named))
-        AddLever_cai(best);
+    ImGui::SameLine();
+    ui::ui_help_marker_cai("Writes every axis that is bound or not resting at 0 to smart_levers.log: its number, value, "
+                           "X-Plane role number and X-Plane's reverse setting. Only for finding problems: send the log "
+                           "when a lever is not found, or to help match the role numbers to X-Plane's names.");
+    // The next step: add the lever and go on to its mapping.
+    std::string why;
+    if (best < 0)
+        why = "Move a lever first";
+    else if (taken)
+        why = fmt::format("Axis {} is already \"{}\"", best, taken->name);
+    else if (name.empty())
+        why = "Give the lever a name";
+    else if (sameName)
+        why = fmt::format("\"{}\" is already a lever's name", sameName->name);
+    const std::string use = best >= 0 ? fmt::format("Use axis {} and continue to mapping >", best)
+                                      : std::string("Use axis and continue to mapping >");
+    if (why.empty()) {
+        if (ui::ui_color_button_cai(use.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0), ui::theme::kChanged))
+            AddLever_cai(best);
+    } else {
+        ui::ui_button_cai(fmt::format("{}  ({})", use, why).c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0), false);
+    }
 }
 
 // The table of axes.
@@ -121,8 +166,14 @@ void AddLeverPage::ui_axes_cai(int best)
         ImGui::TableNextRow();
         ImGui::PushID(i);
         ImGui::TableSetColumnIndex(0);
-        if (ImGui::Selectable(fmt::format("{}", i).c_str(), i == best, ImGuiSelectableFlags_SpanAllColumns))
+        bool used = false;
+        if (p)
+            for (const profile::Lever& lever : p->levers)
+                used = used || lever.axis == i;
+        ImGui::BeginDisabled(used);
+        if (ImGui::Selectable(fmt::format("{}", i).c_str(), i == best && !used, ImGuiSelectableFlags_SpanAllColumns))
             mPicked = i;
+        ImGui::EndDisabled();
         ImGui::TableSetColumnIndex(1);
         if (role > 0)
             ImGui::TextUnformatted(fmt::format("role {}", role).c_str());
@@ -137,7 +188,7 @@ void AddLeverPage::ui_axes_cai(int best)
                 if (lever.axis == i)
                     usedBy = lever.name;
         if (!usedBy.empty())
-            ImGui::TextDisabled("used: %s", usedBy.c_str());
+            ImGui::TextDisabled("already: %s", usedBy.c_str());
         else if (i == best)
             ImGui::TextColored(ui::theme::kSavedText, "%s", ICON_FA_CHECK " picked");
         else if (moved >= 0.02f)

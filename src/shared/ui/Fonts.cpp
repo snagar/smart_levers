@@ -2,6 +2,7 @@
 
 #include "shared/ui/Fonts.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -12,6 +13,7 @@
 
 #include "ImgWindow.h"
 #include "ImgFontAtlas.h"
+#include "SharedInfo.h"
 #include "shared/log/Log.h"
 
 // Compressed Font Awesome 5 Solid TTF (fa_solid_900_compressed_data / _size).
@@ -20,6 +22,7 @@
 namespace sl::fonts {
 
 ImFont* regular    = nullptr;
+ImFont* bold       = nullptr;
 ImFont* fontawsome = nullptr;
 
 namespace {
@@ -37,7 +40,68 @@ std::string XPlaneFontPath_cai(const char* fileName)
 
 } // namespace
 
-// Creates the shared font atlas: DejaVu Sans with the icons merged, and the icons alone.
+// Merges the Font Awesome icons into the font added last.
+static void MergeIcons_cai()
+{
+    ImFontConfig merge;
+    merge.MergeMode            = true;
+    merge.PixelSnapH           = true;
+    merge.GlyphMinAdvanceX     = kFontSize;
+    merge.FontDataOwnedByAtlas = false;
+    if (!ImgWindow::sFontAtlas->AddFontFromMemoryCompressedTTF(
+            fa_solid_900_compressed_data, static_cast<int>(fa_solid_900_compressed_size),
+            kFontSize, &merge, kFontAwesomeRanges))
+        LOG_WARN("could not merge the icons into a font");
+}
+
+namespace {
+int gSizeStep = 0;   // 0 default, 1 larger, 2 largest
+} // namespace
+
+// Sets the size step.
+void SetSizeStep_cai(int step)
+{
+    gSizeStep = std::clamp(step, 0, sl::info::kMaxSizeSteps - 1);
+}
+
+// The size step.
+int SizeStep_cai()
+{
+    return gSizeStep;
+}
+
+// The text size of `role`.
+float Size_cai(Role role)
+{
+    const float add = static_cast<float>(gSizeStep);
+    switch (role) {
+        case Role::Regular: return kFontSize + add;
+        case Role::Tree:    return kTreeSize + add;
+        case Role::Title:   return kTitleSize + add;
+    }
+    return kFontSize + add;
+}
+
+// The help popups' text size.
+float HelpSize_cai()
+{
+    return kHelpSize + static_cast<float>(gSizeStep);
+}
+
+// Pushes the font and size of `role`.
+void PushRole_cai(Role role)
+{
+    ImGui::PushFont(role == Role::Title && bold ? bold : regular, Size_cai(role));
+}
+
+// Pops what PushRole_cai pushed.
+void PopRole_cai()
+{
+    ImGui::PopFont();
+}
+
+// Creates the shared font atlas: DejaVu Sans with the icons merged, Roboto Bold with the icons
+// merged, and the icons alone.
 void Initialize_cai()
 {
     ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
@@ -50,17 +114,15 @@ void Initialize_cai()
         LOG_WARN("{} not found, using the ImGui default font", dejaVu);
         regular = ImgWindow::sFontAtlas->AddFontDefault();
     }
-    {
-        ImFontConfig merge;
-        merge.MergeMode            = true;
-        merge.PixelSnapH           = true;
-        merge.GlyphMinAdvanceX     = kFontSize;
-        merge.FontDataOwnedByAtlas = false;
-        if (!ImgWindow::sFontAtlas->AddFontFromMemoryCompressedTTF(
-                fa_solid_900_compressed_data, static_cast<int>(fa_solid_900_compressed_size),
-                kFontSize, &merge, kFontAwesomeRanges))
-            LOG_WARN("could not merge the icons into the regular font");
-    }
+    MergeIcons_cai();
+    // Bold: Roboto Bold from X-Plane, the icons merged in too; without it, titles use the regular font.
+    const std::string roboto = XPlaneFontPath_cai("Roboto-Bold.ttf");
+    if (std::filesystem::exists(roboto, ec))
+        bold = ImgWindow::sFontAtlas->AddFontFromFileTTF(roboto.c_str(), kTitleSize);
+    if (bold)
+        MergeIcons_cai();
+    else
+        LOG_WARN("{} not found, titles use the regular font", roboto);
     ImFontConfig cfg;
     cfg.PixelSnapH           = true;
     cfg.GlyphMinAdvanceX     = kFontSize;
@@ -71,7 +133,8 @@ void Initialize_cai()
         kFontSize, &cfg, kFontAwesomeRanges);
     if (!fontawsome)
         LOG_ERROR("failed to load the Font Awesome icon font");
-    LOG_INFO("fonts loaded: regular={}, fontawsome={}", regular ? "ok" : "missing", fontawsome ? "ok" : "missing");
+    LOG_INFO("fonts loaded: regular={}, bold={}, fontawsome={}", regular ? "ok" : "missing", bold ? "ok" : "missing",
+             fontawsome ? "ok" : "missing");
 }
 
 // Releases the atlas (after all windows are gone).
@@ -82,6 +145,7 @@ void Shutdown_cai()
         ImGui::GetIO().Fonts = nullptr;
 #endif
     regular    = nullptr;
+    bold       = nullptr;
     fontawsome = nullptr;
     ImgWindow::sFontAtlas.reset();
     ImgWindow::Shutdown();                            // flush deferred texture deletions

@@ -16,6 +16,7 @@
 #include "SharedInfo.h"
 #include "shared/log/Log.h"
 #include "shared/settings/Settings.h"
+#include "shared/ui/Fonts.h"
 #include "shared/ui/Clipboard.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/Widgets.h"
@@ -43,14 +44,16 @@ void AboutPopup::ui_draw_cai()
     }
     // Inside the window (VR: a popup cannot go past its edges), no taller than it: the content scrolls.
     const ImVec2 winPos = ImGui::GetWindowPos(), winSize = ImGui::GetWindowSize();
-    const ImVec2 size(std::min(winSize.x - 30.0f, 460.0f), winSize.y - 30.0f);
+    const ImVec2 size(std::min(winSize.x - 30.0f, ui::Px_cai(460.0f)), winSize.y - 30.0f);
     ImGui::SetNextWindowPos(ImVec2(winPos.x + winSize.x * 0.5f, winPos.y + winSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     if (!ImGui::BeginPopupModal(kPopupAbout, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize))
         return;
     const float closeH = ImGui::GetFrameHeightWithSpacing() + 4.0f;
     ImGui::BeginChild("##aboutBody", ImVec2(0.0f, -closeH));
+    fonts::PushRole_cai(fonts::Role::Title);
     ImGui::TextUnformatted(info::kPluginName.data());
+    fonts::PopRole_cai();
     ImGui::TextDisabled("Version %s.%s - profile format %d", info::kVersion.data(), info::kBuild.data(), info::kProfileFormat);
     ImGui::Separator();
     // The plugin log's detail: saved in [debug], applies at once.
@@ -73,6 +76,22 @@ void AboutPopup::ui_draw_cai()
         ImGui::SameLine();
         ui::ui_help_marker_cai("Detailed adds more to smart_levers.log (larger file). Saved; applies at once.");
     }
+    // Text and window size.
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Text size:");
+        ImGui::SameLine();
+        int step = mCtx.settings.window.sizeStep;
+        bool picked = ImGui::RadioButton("Default##size", &step, 0);
+        ImGui::SameLine();
+        picked |= ImGui::RadioButton("Larger##size", &step, 1);
+        if (picked && mCtx.setSizeStep)
+            mCtx.setSizeStep(step);
+        ImGui::SameLine();
+        ui::ui_help_marker_cai("Larger: every text 1 px bigger and the window about 12 % bigger, in 2D and VR. Each size "
+                               "remembers its own window size. Also the A / A+ button at the bottom right, and the command "
+                               "smart_levers/toggle_text_size.");
+    }
     // The profiles folder.
     const std::string folder = Utils::Utf8_cai(Globals::get_cai().profilesFolder_cai());
     ImGui::TextUnformatted("Profiles folder:");
@@ -82,7 +101,7 @@ void AboutPopup::ui_draw_cai()
     ImGui::Separator();
     ImGui::TextUnformatted(fmt::format("Designed by {}", info::kDesignedBy).c_str());
     ImGui::TextUnformatted(fmt::format("Coded by {}", info::kCodedBy).c_str());
-    ui::ui_donate_button_cai("about", ImVec2(140.0f, 0.0f));
+    ui::ui_donate_button_cai("about", ImVec2(ui::Px_cai(140.0f), 0.0f));
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Smart Levers is free. A donation helps.");

@@ -1,19 +1,19 @@
 // ============================================================================
-// ImGee: Isolated Internal stb_image Wrapper (contrib/ImGee/imgee_stbi_internal.h)
+// ImGee: Isolated Internal stb_image Wrapper (imgee_stbi_internal.h)
 // ----------------------------------------------------------------------------
 // Author: Steven L. Goldberg (@slgoldberg) and the Rogers
-// License: BSD 3-Clause (see LICENSE / ImgWindow license terms)
+// License: BSD 3-Clause (see LICENSE)
 //
 // Provides a 100% isolated, header-only PNG/JPEG/BMP/GIF/TGA image decoder for
-// ImGee and ImgWindow::RegisterMemoryImage with ZERO global namespace or
-// preprocessor collisions against host plugins that also include <stb_image.h>
-// (in any include order, and regardless of version or linkage).
+// ImGee (and ImgWindow::RegisterMemoryImage when bridged) with ZERO global
+// namespace or preprocessor collisions against host applications that also
+// include <stb_image.h> (in any include order, regardless of version or linkage).
 //
 // Configuration Knobs (Optional):
 //   - #define IMGEE_DISABLE_STB_IMAGE   : Disables ImGee's built-in stb_image
 //   - #define IMGEE_EXTERNAL_STB_IMAGE  : Emits declarations only; add
-//                                         contrib/ImGee/imgee_stb_image.cpp to
-//                                         your CMake target to compile once.
+//                                         imgee_stb_image.cpp to your CMake
+//                                         target to compile once.
 // ============================================================================
 
 #pragma once
@@ -239,7 +239,7 @@
 #define STBI_NO_FAILURE_STRINGS
 
 #if !defined(IMGEE_EXTERNAL_STB_IMAGE)
-    #define STB_IMAGE_STATIC
+    #define STBIDEF static inline
     #define STB_IMAGE_IMPLEMENTATION
 #elif defined(IMGEE_STB_IMAGE_TU)
     #define STB_IMAGE_IMPLEMENTATION
@@ -291,6 +291,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wsign-compare"
+#pragma clang diagnostic ignored "-Wsign-conversion"
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #pragma clang diagnostic ignored "-Wcomma"
 #pragma clang diagnostic ignored "-Wshorten-64-to-32"
@@ -299,20 +300,30 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wshadow"
+#if __GNUC__ >= 7
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+#endif
 #elif defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable: 4100 4244 4456 4457 4701 4996)
+#pragma warning(disable: 4100 4244 4456 4457 4505 4701 4996)
 #endif
 
 namespace ImGeeStbi {
-#if defined(__has_include) && __has_include("../stb_image.h")
-#include "../stb_image.h"
-#elif defined(__has_include) && __has_include("stb_image.h")
+#if defined(__has_include) && __has_include("stb_image.h")
 #include "stb_image.h"
-#else
+#elif defined(__has_include) && __has_include("../stb_image.h")
 #include "../stb_image.h"
+#else
+#include "stb_image.h"
+#endif
+
+#if defined(_MSC_VER) && defined(STB_IMAGE_IMPLEMENTATION)
+    // Mark internal static stbi__err helper as referenced when STBI_NO_FAILURE_STRINGS is active
+    // so MSVC /W4 /WX never emits end-of-TU C4505 after #pragma warning(pop).
+    inline void SuppressMsvcStbiUnusedInternal() { (void)&stbi__err; }
 #endif
 
     inline unsigned char* LoadFromMemory(const void* data, size_t len, int* outW, int* outH) {

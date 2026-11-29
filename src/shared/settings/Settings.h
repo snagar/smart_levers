@@ -4,8 +4,11 @@
 // here: they are JSON files in <plugin folder>/profiles/ (shared/profile/ProfileStore).
 //
 //   [window]
-//   width=587                    ; 2D and VR, the size the window opens with (the last size used)
-//   height=373
+//   size=default                 ; default | larger (| largest): text +1 px and window +12 % per step
+//   width=646                    ; 2D and VR: the last size used at "default" (0 or missing = the default)
+//   height=450
+//   width_larger=724             ; the same at "larger" (and width_largest / height_largest)
+//   height_larger=504
 //   [profiles]
 //   active=concorde_2_levers.json ; the profile in use, by its file name in profiles/
 //   [run]
@@ -15,14 +18,24 @@
 
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <string>
+
+#include "SharedInfo.h"
 
 namespace sl::settings {
 
 struct WindowSettings {
-    int width  = 0;               // 0 = info::kWindowWidth
-    int height = 0;               // 0 = info::kWindowHeight
+    int                                     sizeStep = 0;   // 0 default, 1 larger, 2 largest
+    std::array<int, info::kMaxSizeSteps>    width{};        // per size; 0 = info::WindowWidthFor_cai(step)
+    std::array<int, info::kMaxSizeSteps>    height{};
+
+    // The window width / height to open with at the current size.
+    int Width_cai() const;
+    int Height_cai() const;
+    // Remembers `w` x `h` for the current size; true when it changed.
+    bool Remember_cai(int w, int h);
 };
 
 struct Settings {

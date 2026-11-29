@@ -16,6 +16,10 @@
 #ifndef IMGUI_CONTRIB_IMGEE_H
 #define IMGUI_CONTRIB_IMGEE_H
 
+#if defined(__has_include)
+  #if !__has_include("ImGee/imgee.h")
+    #error "ImgWindow/contrib/ImGee submodule is not initialized! Please run: git submodule update --init --recursive"
+  #endif
+#endif
 #include "ImGee/imgee.h"
-
 #endif // IMGUI_CONTRIB_IMGEE_H

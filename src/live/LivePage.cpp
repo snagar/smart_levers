@@ -12,6 +12,7 @@
 #include "shared/engine/ThrottleWriter.h"
 #include "shared/levers/LeverMath.h"
 #include "shared/profile/ProfileSet.h"
+#include "shared/ui/Fonts.h"
 #include "shared/settings/Settings.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/Widgets.h"
@@ -25,7 +26,7 @@ LivePage::LivePage(PageContext& context) : mCtx(context)
 // Draws the page.
 void LivePage::ui_draw_cai()
 {
-    const float leftW = std::max(190.0f, ImGui::GetContentRegionAvail().x * 0.36f);
+    const float leftW = std::max(ui::Px_cai(190.0f), ImGui::GetContentRegionAvail().x * 0.36f);
     ImGui::BeginChild("##liveLeft", ImVec2(leftW, 0.0f), ImGuiChildFlags_Borders);
     ui_levers_cai();
     ImGui::EndChild();
@@ -40,15 +41,19 @@ void LivePage::ui_levers_cai()
 {
     const profile::Profile* p = mCtx.profiles.Active_cai();
     const engine::ThrottleStatus& status = mCtx.throttles.Status_cai();
+    fonts::PushRole_cai(fonts::Role::Title);
     ImGui::TextUnformatted("Hardware");
+    fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("Each lever: the raw value X-Plane reads (thin bar) and the position after Reversed and the "
                            "dead zone (green). Move the levers and watch the engines on the right.");
-    if (!p || p->levers.empty())
+    if (!p || p->AttachedLevers_cai() == 0)
         ui::ui_wrapped_text_cai("No levers in the profile in use (steps 1 and 2).", &ui::theme::kTextDim);
     const std::vector<float>& axes = mCtx.axes.Values_cai();
     if (p) {
         for (const profile::Lever& lever : p->levers) {
+            if (lever.axis < 0)
+                continue;                                     // detached: drives nothing
             const float raw = lever.axis >= 0 && lever.axis < static_cast<int>(axes.size()) ? axes[static_cast<std::size_t>(lever.axis)] : 0.0f;
             ImGui::TextUnformatted(lever.name.c_str());
             ImGui::SameLine();
@@ -58,7 +63,9 @@ void LivePage::ui_levers_cai()
         }
     }
     ImGui::Separator();
+    fonts::PushRole_cai(fonts::Role::Title);
     ImGui::TextUnformatted("Taken over");
+    fonts::PopRole_cai();
     ui::ui_state_mark_cai(status.taking);
     ImGui::SameLine();
     ImGui::TextUnformatted(status.taking ? "throttles (override_throttles)" : "nothing");
@@ -70,7 +77,7 @@ void LivePage::ui_levers_cai()
         ui::ui_wrapped_text_cai("This X-Plane lacks a throttle dataref: nothing is written (see the log).", &ui::theme::kErrorText);
     if (!status.taking && !mCtx.settings.paused) {
         const char* why = !p ? "No profile in use (step 1)."
-                          : !mCtx.profiles.Confirmed_cai() ? "Waiting for \"Use on this aircraft\" (step 1)."
+                          : !mCtx.profiles.Confirmed_cai() ? "Waiting for \"Activate profile on this aircraft\" (step 1)."
                           : p->ActiveMappings_cai() == 0 ? "No throttle mapping is on with an engine (step 3)."
                                                           : "Not running.";
         ui::ui_wrapped_text_cai(why, &ui::theme::kChangedText);
@@ -89,7 +96,9 @@ void LivePage::ui_levers_cai()
 void LivePage::ui_engines_cai()
 {
     const engine::ThrottleStatus& status = mCtx.throttles.Status_cai();
+    fonts::PushRole_cai(fonts::Role::Title);
     ImGui::TextUnformatted("Throttle per engine");
+    fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("What Smart Levers writes to each engine this frame. Under the bar: \"ok\" when X-Plane keeps it; "
                            "\"held N/s\" when something else moved it back N times in the last second - the aircraft's own "
@@ -98,14 +107,14 @@ void LivePage::ui_engines_cai()
     const int engines = std::max(1, status.engines);
     const float spacing = 6.0f;
     const float colW = std::clamp((ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(engines - 1)) / static_cast<float>(engines),
-                                  28.0f, 70.0f);
-    const float barH = std::max(40.0f, ImGui::GetContentRegionAvail().y - ImGui::GetTextLineHeightWithSpacing() * 3.0f - 8.0f);
+                                  ui::Px_cai(28.0f), ui::Px_cai(70.0f));
+    const float barH = std::max(ui::Px_cai(40.0f), ImGui::GetContentRegionAvail().y - ImGui::GetTextLineHeightWithSpacing() * 3.0f - 8.0f);
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     for (int i = 0; i < engines; ++i) {
         const std::size_t e = static_cast<std::size_t>(i);
         const float x = origin.x + static_cast<float>(i) * (colW + spacing);
-        const float barW = std::min(26.0f, colW);
+        const float barW = std::min(ui::Px_cai(26.0f), colW);
         const ImVec2 top(x + (colW - barW) * 0.5f, origin.y);
         const ImVec2 bottom(top.x + barW, origin.y + barH);
         draw->AddRectFilled(top, bottom, ImGui::GetColorU32(ui::theme::kListRowLine), 3.0f);

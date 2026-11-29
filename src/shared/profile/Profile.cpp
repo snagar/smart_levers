@@ -3,6 +3,7 @@
 #include "shared/profile/Profile.h"
 
 #include <algorithm>
+#include <cctype>
 
 #include "fmt/format.h"
 
@@ -35,7 +36,44 @@ const Lever* Profile::FindLever_cai(const std::string& id) const
     return it == levers.end() ? nullptr : &*it;
 }
 
-// Removes a lever; its events are switched off.
+// Takes the axis away; everything else stays.
+void Profile::DetachLever_cai(const std::string& id)
+{
+    if (Lever* lever = FindLever_cai(id))
+        lever->axis = -1;
+}
+
+// The lever that reads `axis`.
+const Lever* Profile::LeverOnAxis_cai(int axis) const
+{
+    if (axis < 0)
+        return nullptr;
+    auto lmbda_onAxis = [axis](const Lever& l) { return l.axis == axis; };
+    auto it = std::find_if(levers.begin(), levers.end(), lmbda_onAxis);
+    return it == levers.end() ? nullptr : &*it;
+}
+
+// True when another lever has `name`.
+bool Profile::LeverNameTaken_cai(const std::string& leverName, const std::string& exceptId) const
+{
+    auto lmbda_lower = [](std::string text) {
+        for (char& ch : text)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return text;
+    };
+    const std::string wanted = lmbda_lower(leverName);
+    auto lmbda_same = [&](const Lever& l) { return l.id != exceptId && lmbda_lower(l.name) == wanted; };
+    return std::any_of(levers.begin(), levers.end(), lmbda_same);
+}
+
+// Levers with an axis.
+int Profile::AttachedLevers_cai() const
+{
+    auto lmbda_attached = [](const Lever& l) { return l.axis >= 0; };
+    return static_cast<int>(std::count_if(levers.begin(), levers.end(), lmbda_attached));
+}
+
+// Deletes a lever; its events are switched off.
 void Profile::RemoveLever_cai(const std::string& id)
 {
     auto lmbda_isId = [&id](const Lever& l) { return l.id == id; };

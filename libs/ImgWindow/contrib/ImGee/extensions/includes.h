@@ -1,17 +1,20 @@
 // ============================================================================
-// ImGui Contrib Extensions: Directory Roll-Up Header (contrib/ImGee/extensions/includes.h)
+// ImGee Extensions: Directory Roll-Up Header (extensions/includes.h)
 // ----------------------------------------------------------------------------
 // Author: Steven L. Goldberg (@slgoldberg)
-// License: BSD 3-Clause (see LICENSE / ImgWindow license terms)
+// License: BSD 3-Clause (see LICENSE)
 //
-// Includes all Dear ImGui extensions in contrib/ImGee/extensions/ (order-independent:
+// Includes all Dear ImGui extensions in extensions/ (order-independent:
 // ImGui::TimedTooltip::TextMD activates automatically regardless of whether
 // Markdown or TimedTooltip is included first).
 //
 // Opt-Out Configuration:
-//   #define CONTRIB_DISABLE_EXTENSIONS      // Exclude all extensions
-//   #define CONTRIB_DISABLE_MARKDOWN        // Exclude Markdown extension
-//   #define CONTRIB_DISABLE_TIMED_TOOLTIP   // Exclude TimedTooltip extension
+//   #define IMGEE_DISABLE_EXTENSIONS         // Exclude all extensions
+//   #define IMGEE_DISABLE_MARKDOWN           // Exclude Markdown extension
+//   #define IMGEE_DISABLE_TIMED_TOOLTIP      // Exclude TimedTooltip extension
+//   #define IMGEE_DISABLE_TYPOGRAPHY         // Exclude Typography & StyledText
+//   #define IMGEE_DISABLE_ZOOMABLE_VIEWPORT  // Exclude ZoomableViewport helper
+//   #define IMGEE_DISABLE_DOC_VIEWER         // Exclude composite DocumentViewer
 // ============================================================================
 
 #pragma once
@@ -59,6 +62,18 @@
     !defined(IMGWINDOW_DISABLE_CONTRIB_TYPOGRAPHY)
 #include "Typography/imgui_font_roles.h"
 #include "Typography/imgui_styled_text.h"
+#endif
+
+#if !defined(IMGEE_DISABLE_ZOOMABLE_VIEWPORT) && \
+    !defined(CONTRIB_DISABLE_ZOOMABLE_VIEWPORT) && \
+    !defined(IMGUI_DISABLE_ZOOMABLE_VIEWPORT)
+#include "Viewport/imgui_zoomable_viewport.h"
+#endif
+
+#if !defined(IMGEE_DISABLE_DOC_VIEWER) && \
+    !defined(CONTRIB_DISABLE_DOC_VIEWER) && \
+    !defined(IMGUI_DISABLE_DOC_VIEWER)
+#include "DocViewer/imgui_doc_viewer.h"
 #endif
 
 #endif // !CONTRIB_DISABLE_EXTENSIONS

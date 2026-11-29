@@ -5,7 +5,7 @@
 //   sim/joystick/joystick_axis_reverse[]      X-Plane's own "reverse" setting for the axis
 //
 // The names of the assignment numbers are not in the SDK or DataRefs.txt: the screens show the
-// number ("role 4"); "Write the axes to the log" lets us map the numbers to roles in a test.
+// number ("role 4"); "Axes to log" (Add a lever) lets us map the numbers to roles in a test.
 // Read once per frame on X-Plane's thread (Refresh_cai), then read by the screens and the writer.
 
 #pragma once

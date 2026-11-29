@@ -1,15 +1,17 @@
 # TimedTooltip Extension
 
-The **TimedTooltip** extension provides an advanced, stationary tooltip engine for Dear ImGui as part of the **ImGee** UI toolkit (battle-tested in desktop applications and X-Plane cockpit plugins via `ImgWindow`). 
+The **TimedTooltip** extension provides an advanced, stationary tooltip engine for Dear ImGui as part of the **ImGee** UI toolkit (designed for desktop applications, studio tools, game engines, and simulation hosts).
 
 Unlike standard Dear ImGui tooltips which move with the mouse and can flicker, obstruct UI elements, or run off-screen, `TimedTooltip` locks in place, calculates dynamic viewport boundaries, preserves custom interactive cursors, isolates its styling hermetically from parent windows, and supports both plain-text and rich Markdown content.
 
 > **Author / Maintainer:** Steven L. Goldberg ([@slgoldberg](https://github.com/slgoldberg))  
-> **License:** BSD 3-Clause (see [ImgWindow LICENSE](../../../README.md#licensing-note))
+> **License:** BSD 3-Clause (see [LICENSE](../../LICENSE))
 
 ---
 
 ## Key Features
+
+<img src="../../docs/images/fig_timed_tooltips.png" align="right" width="390" alt="Stationary TimedTooltip with dwell delay and embedded status pills"/>
 
 * **Configurable Delay & Lifetime:**
   * **Low Watermark (Hover Delay):** Prevents tooltip spam by waiting for the user to pause over a widget before showing.
@@ -19,20 +21,22 @@ Unlike standard Dear ImGui tooltips which move with the mouse and can flicker, o
   * **Wiggle Latch:** Micro-mouse movements reset the auto-hide timer so users can continue reading long descriptions.
 * **Hermetic Style Isolation:**
   * Pushes and pops its own `WindowPadding`, `ItemSpacing`, `FramePadding`, and `IndentSpacing`. Outer parent window style modifications (such as `ItemSpacing.x = 0` in menu bars or compressed button pads) can never distort tooltip typography, and tooltip styles never leak back out.
-  * Precise vertical line pitch (`item_spacing.y = 0.0f`) preserves the exact 15px native font leading in X-Plane, preventing vertical bloat and screen overrun.
+  * Precise vertical line pitch (`item_spacing.y = 0.0f`) preserves native font leading across DPI scales, preventing vertical bloat and viewport overrun.
 * **Smart Bounds Clamping & Docking:**
   * **Cursor-Safe Viewport Clamping (Flip Above Cursor):** If a tooltip would clip off the bottom of the screen (e.g. over a bottom control strip or footer slider), it automatically flips **above the mouse cursor**, ensuring the tooltip never covers the cursor or the widget being manipulated.
   * **Leftward Shift:** If a tooltip approaches the right screen border, it automatically shifts leftwards.
   * **Adaptive Wrap:** Shrink-wraps tightly around concise text while wrapping paragraphs at a readable width (80% of available viewport width by default).
 * **Interactive Cursor Protection & Click-to-Toggle Ergonomics:**
   * Preserves and restores custom widget cursors (e.g., `ImGuiMouseCursor_Hand` or `ImGuiMouseCursor_ResizeEW`), and automatically shows a Hand cursor on passive text/labels that have a tooltip attached.
-  * Clicking passive text, right-side Slider/Drag/Combo labels, dimmed at-default reset buttons, or standalone `*Link` widgets immediately toggles the tooltip ON/OFF without waiting for `hover_delay_cycles`.
+  * Clicking passive text, right-side Slider/Drag/Combo labels, dimmed at-default reset buttons, read-only indicator widgets, or standalone `*Link` widgets immediately toggles the tooltip ON/OFF without waiting for `hover_delay_cycles`.
 * **Multi-`ImGuiContext` & Overlapping-Widget Safety:**
-  * Isolates tooltip state and wheel-selection latches per `ImGuiContext*` so multiple `ImgWindow` instances rendering in the same X-Plane draw cycle never interfere with one another.
+  * Isolates tooltip state and wheel-selection latches per `ImGuiContext*` so multi-window applications hosting independent `ImGuiContext` instances on the same frame never interfere with one another.
   * **Foreground-Widget Hover Priority:** When a button sits on the same line as a full-width background `Selectable(..., ImGuiSelectableFlags_SpanAllColumns)`, `TimedTooltip` automatically gives tooltip priority to the earlier foreground widget on the row without requiring manual hover-suppression flags.
 * **Plain Text & Markdown Support (Order-Independent):**
-  * Native auto-wrapping plain-text via `Text(...)`, single-line non-wrapping plain-text via `TextUnformatted(...)`, rich auto-wrapping Markdown via `TextMD(...)`, and single-line non-wrapping Markdown via `TextUnformattedMD(...)`.
-  * `imgui_tooltip_ext.h` and `imgui_markdown_ext.h` can be `#include`d in **either order** and the `TextMD` / `TextUnformattedMD` bridge is synthesized automatically.
+  * Native auto-wrapping plain-text via `Text(...)`, single-line non-wrapping plain-text via `TextUnformatted(...)`, rich auto-wrapping Markdown via `TextMD(...)`, and single-line non-wrapping Markdown via `TextMDUnformatted(...)`.
+  * `imgui_tooltip_ext.h` and `imgui_markdown_ext.h` can be `#include`d in **either order** and the `TextMD` / `TextMDUnformatted` bridge is synthesized automatically.
+
+<br clear="all"/>
 
 ---
 
@@ -40,33 +44,33 @@ Unlike standard Dear ImGui tooltips which move with the mouse and can flicker, o
 
 ### 1. Include the Header
 ```cpp
-#include "ImgWindow/contrib/imgee.h"
-// (Or a-la-carte: #include "ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h")
+#include "imgee.h"
+// (Or a-la-carte: #include "extensions/TimedTooltip/imgui_tooltip_ext.h", or via ImgWindow: #include "ImgWindow/contrib/imgee.h")
 ```
 
 ### 2. Basic Usage (Plain Text)
 Attach a timed tooltip directly after drawing any ImGui widget:
 
 ```cpp
-if (ImGui::Button("Save Flight Plan")) {
-    SavePlan();
+if (ImGui::Button("Export Preset")) {
+    ExportPreset();
 }
 // Automatically attaches to the preceding widget:
-ImGui::TimedTooltip::Text("Saves the active route to disk as an .fms file.");
+ImGui::TimedTooltip::Text("Writes the active workspace configuration to disk as a .json file.");
 ```
 
 ### 3. Markdown Tooltips
 If using the companion **Markdown** extension, simply call `TextMD`:
 
 ```cpp
-#include "ImgWindow/contrib/imgee.h"
+#include "imgee.h"
 
-ImGui::Button("Autopilot Nav");
-ImGui::TimedTooltip::TextMD("Arms **LNAV** mode. *Requires active GPS waypoint.*");
+ImGui::Button("Sync Timeline");
+ImGui::TimedTooltip::TextMD("Locks **Frame Sync** to the master clock. *Requires an active transport source.*");
 ```
 
 > [!TIP]
-> **Forgiving Aliases:** Prefer explicit sub-namespaces? `ImGui::TimedTooltip::Markdown::Text(...)` and `ImGui::TimedTooltip::MD::Text(...)` work too! If you prefer flipping the order (`ImGui::Markdown::TimedTooltip::Text`), that works identically. Clickable links inside tooltips are supported via `TextMDLink(...)`.
+> **Forgiving Aliases:** Prefer explicit sub-namespaces? `ImGui::TimedTooltip::Markdown::Text(...)` and `ImGui::TimedTooltip::MD::Text(...)` work too! If you prefer flipping the order (`ImGui::Markdown::TimedTooltip::Text`), that works identically. For explicit click-to-toggle Markdown tooltips attached to a preceding item (such as an info label or passive status badge), use `TextMDLink(...)`.
 
 ---
 
@@ -78,7 +82,7 @@ The `TooltipConfig` (aliased as `ImGui::TimedTooltip::Config`) controls timing, 
 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `hover_delay_cycles` | `int` | `65` | Frame cycles the mouse must hover before the tooltip appears (~1.0s at 60fps). |
+| `hover_delay_cycles` | `int` | `25` | Frame cycles the mouse must hover before the tooltip appears (~0.4s at 60fps). Set negative (e.g. `-1`) to disable hover auto-triggering for click-only tooltips (`TextMDLink` / `ToggleOnClick`). |
 | `max_display_cycles` | `int` | `504` | Frame cycles before the tooltip auto-dismisses. Set negative to disable auto-hide. |
 | `grace_period_cycles`| `int` | `12` | Allowable frame cycles off the widget before cancelling hover state. |
 | `size_skew_multiplier`| `float` | `0.5f` | Extra cycles added to display timeout per pixel of vertical height. |
@@ -91,7 +95,10 @@ The `TooltipConfig` (aliased as `ImGui::TimedTooltip::Config`) controls timing, 
 | `frame_padding`      | `ImVec2` | `(2.0f, 1.0f)` | Internal padding for frame elements inside the tooltip. |
 | `indent_spacing`     | `float` | `20.0f` | Standard indent spacing between nested list levels. |
 | `bullet_spacing`     | `float` | `4.0f` | **[Markdown Tooltips Only]** Gap in pixels between bullet glyph and following text when rendering rich lists via `TextMD`. (Ignored for plain-text tooltips.) |
-| `font_scale`         | `float` | `0.0f` | Window font scale multiplier (`0.0f` = automatically inherit the ambient font scale from the calling parent window; `>0.0f` = explicit scale override). |
+| `font_scale_policy`  | `TooltipFontScalePolicy` | `TooltipFontScale_Damped` | Font-zoom scaling policy: `TooltipFontScale_Damped` (default damped curve with `0.90x` floor and `1.65x` ceiling), `TooltipFontScale_FixedChrome` (strict `1.0x`), or `TooltipFontScale_LinearInherit` (`1:1` parent scale). |
+| `font_scale_multiplier` | `float` | `1.0f` | Relative multiplier applied on top of `font_scale_policy` (protected by a `0.75x` minimum legibility floor). |
+| `font_scale`         | `float` | `0.0f` | Absolute font scale override (`0.0f` = use `font_scale_policy` + `font_scale_multiplier`; `>0.0f` = bypass policy curve, clamped to `[0.75f, 2.25f]`). |
+| `font`               | `ImFont*` | `nullptr` | Optional explicit font for tooltip body text (`nullptr` resolves base UI `ImFontRole::Regular` / `io.FontDefault`). |
 | `bg_color`           | `ImVec4` | Solid yellow | Window and popup background color (`#FFF299`, 100% opaque `alpha = 1.0f`). |
 | `border_color`       | `ImVec4` | Dark yellow | Tooltip border outline color (`#CCBF66`). |
 | `text_color`         | `ImVec4` | Jet black | Tooltip text and separator color (`#000000`). |
@@ -136,14 +143,14 @@ ImGui::TimedTooltip::TextMD(&wideConfig, "### System Status\n* Bus 1: **Normal**
 ```
 
 ### Pattern C: Low-Level Custom Layout Blocks
-For completely custom tooltip content containing arbitrary ImGui widgets, use `BeginStationaryTooltip` and `EndStationaryTooltip`:
+For completely custom tooltip content containing arbitrary ImGui widgets, use `BeginStationaryTooltip` and `EndStationaryTooltip` (matching stock `ImGui::EndTooltip()`, the zero-arg `EndStationaryTooltip()` closes the active tooltip automatically; the `const char*` and `ImGuiID` overloads remain supported as well):
 
 ```cpp
 ImGui::Button("Engine Monitor");
 if (ImGui::TimedTooltip::BeginStationaryTooltip("EngineMonitorTooltip")) {
     ImGui::Text("EGT: 640 C");
     ImGui::ProgressBar(0.75f, ImVec2(150, 15));
-    ImGui::TimedTooltip::EndStationaryTooltip("EngineMonitorTooltip");
+    ImGui::TimedTooltip::EndStationaryTooltip();
 }
 ```
 
@@ -180,23 +187,24 @@ Tooltips automatically check the active display dimensions (`ImGui::GetIO().Disp
 Tooltips attached to interactive or proxy-instrumented widgets (like `ButtonLink`, chevron menus, or `TextProxy` / `TextMDProxy` items) automatically intercept clicks via `ImGui::IsItemClicked()`:
 * **Immediate Dismissal:** Clicking an active widget immediately dismisses the active tooltip, preventing tooltips from lingering over open menus or blocking post-click interactions.
 * **Toggle on Idle Click:** Clicking an idle/non-actionable widget (such as a dimmed reset button or standalone info link) cleanly toggles the explanation tooltip on/off.
+* **Default-Priority Yielding & Same-Frame Deduplication:** Built-in widget default tooltips (such as `CopyButton` and `*WithReset` chasers) yield automatically whenever a caller attaches a trailing `TimedTooltip::Text` or `TextMD` to the same item, and duplicate same-frame calls on the same item ID are deduplicated so timers tick once per frame and `ImGui::Begin()` is never opened twice for the same tooltip window.
 
 ---
 
-## X-Plane 12 Panel Graphics (Linear Blending & Font Scaling)
+## GPU Linear Color-Space Blending & Font Scaling
 
 ### 1. 100% Solid Opacity (`alpha = 1.0f`)
-In legacy OpenGL, plugins composited in uncorrected gamma space, where semi-transparent yellow cards (`alpha = 0.95f`) appeared largely solid. 
+In legacy sRGB-unaware OpenGL backends, UI overlays composited in uncorrected gamma space, where semi-transparent yellow cards (`alpha = 0.95f`) appeared nearly solid.
 
-In X-Plane 12's modern **Panel Graphics** pipeline (Metal on macOS, Vulkan on Windows/Linux), compositing is computed in **physically linear color space**. Even a minor 5% transparency allows intense runway lights, aircraft labels, and bright background elements to illuminate the pixels under dark text. Furthermore, linear antialiasing blends 50% edge coverage at ~73% background luminance (`0.5^(1/2.2) ~ 0.73`), optically eroding dark letter stems.
+In modern **physically linear GPU compositing** pipelines (Metal, Vulkan, DirectX 12 sRGB framebuffers, HDR viewports, and simulation renderers), blending is computed in linear light. Even a minor 5% transparency allows bright 3D geometry, highlights, or high-contrast canvas elements behind the card to bleed into pixels under dark text -- and linear antialiasing blends 50% edge coverage at ~73% background luminance (`0.5^(1/2.2) ~ 0.73`), optically thinning dark letter stems.
 
-To ensure crisp, dark typography without background wash-out, `TooltipConfig::bg_color` defaults to **`1.0f` solid opacity** (`ImVec4(1.0f, 0.95f, 0.6f, 1.0f)`).
+To ensure crisp, high-contrast dark typography without background wash-out across both gamma and linear renderers, `TooltipConfig::bg_color` defaults to **`1.0f` solid opacity** (`ImVec4(1.0f, 0.95f, 0.6f, 1.0f)`).
 
-### 2. Automatic Ambient Font Scale Inheritance
-When `TooltipConfig::font_scale` is left at `0.0f` (the default), the tooltip engine automatically queries and inherits the ambient window font scale of the calling widget:
-* **Custom Window Zoom:** If a child window or floating palette is zoomed to 124%, hovering a widget inside that window renders the tooltip scaled at that exact same 124% factor.
-* **Accessibility / Senior Citizen Mode:** If a global or per-window 17pt font mode is active, the tooltip inherits the enlarged scale seamlessly.
-* **Pre-Calculation Accuracy:** The 2-pass size pre-calculator (`MD::CalcMarkdownSize`) computes wrap boundaries and vertical heights using this exact inherited scale factor, guaranteeing zero text clipping and zero scrollbar flutter.
+### 2. Damped Ambient Font Scale Inheritance & Base-Font Isolation
+When `TooltipConfig::font_scale` is left at `0.0f` (the default), the tooltip engine evaluates the calling window's ambient font scale through `TooltipConfig::font_scale_policy` while isolating the tooltip's base font against transient caller `PushFont(...)` scopes:
+* **Base-Font Isolation (`TooltipConfig::font == nullptr`):** Resolves `ImGui::GetFont(ImFontRole::Regular)` via an order-independent `TimedTooltip <-> Typography` bridge (falling back to `io.FontDefault`, then `io.Fonts->Fonts[0]` when `io.FontDefault` is null) for both dry-run `perfect_size` pre-measurement and tooltip window rendering. Calling `TimedTooltip::Text` or `TextMD` inside a compact toolbar's `PushFont(...)` block keeps body text aligned with 14px inline bold, italic, and monospace spans.
+* **Damped Default Curve (`TooltipFontScale_Damped`):** Gently compresses zoomed-out windows down to a protective `0.90x` floor (preventing unreadable microprint) and ramps zoomed-in windows sub-linearly (`slope = 0.55`) up to a `1.65x` ceiling so tooltips stay comfortable without turning into screen-filling slabs at `250%` document zoom. Switch `font_scale_policy` (or `SetDefaultFontScalePolicy(...)`) to `TooltipFontScale_FixedChrome` for strict `1.0x` tooltips or `TooltipFontScale_LinearInherit` for `1:1` parent coupling.
+* **Pre-Calculation Accuracy:** Both `TextProxyV` and the 2-pass Markdown size pre-calculator (`MD::CalcMarkdownSize`) measure wrap boundaries and vertical heights using the isolated base font and effective scale factor, guaranteeing zero text clipping and zero scrollbar flutter on Frame 1.
 
 ---
 
@@ -210,8 +218,8 @@ namespace ImGui {
         bool Text(const TooltipConfig* config, const char* fmt, ...);
         bool Text(const std::string& text, const TooltipConfig* config = nullptr);
 
-        // Single-line / Non-Wrapping Plain Text (mirrors ImGui::TextUnformatted):
-        bool TextUnformatted(const char* text, const char* text_end = nullptr, const TooltipConfig* config = nullptr);
+        // Single-line / Non-Wrapping Plain Text (never wraps unless '\n' is present):
+        bool TextUnformatted(const char* text, const TooltipConfig* config = nullptr);
         bool TextUnformatted(const std::string& text, const TooltipConfig* config = nullptr);
 
         // High-level Plain Text Proxy (explicit ID and hover state):
@@ -220,16 +228,20 @@ namespace ImGui {
         bool TextProxy(ImGuiID id, bool is_hovered, const std::string& text, const TooltipConfig* config = nullptr);
         bool TextProxy(const char* str_id, bool is_hovered, const char* fmt, ...);
         bool TextProxy(const char* str_id, bool is_hovered, const std::string& text, const TooltipConfig* config = nullptr);
-        bool TextUnformattedProxy(ImGuiID id, bool is_hovered, const char* text, const char* text_end = nullptr, const TooltipConfig* config = nullptr);
 
         // High-level Markdown (requires imgui_markdown_ext.h in either include order; returns true when displayed):
         bool TextMD(const char* fmt, ...);
         bool TextMD(const TooltipConfig* config, const char* fmt, ...);
         bool TextMD(const std::string& markdown_text, const TooltipConfig* config = nullptr);
 
-        // Single-line / Non-Wrapping Markdown (never wraps unless \n or PushTextWrapPos is active):
-        bool TextUnformattedMD(const char* text, const char* text_end = nullptr, const TooltipConfig* config = nullptr);
-        bool TextUnformattedMD(const std::string& markdown_text, const TooltipConfig* config = nullptr);
+        // Explicit Click-to-Toggle Markdown Tooltip Chaser (attaches toggle-on-click to preceding item):
+        bool TextMDLink(const char* fmt, ...);
+        bool TextMDLink(const TooltipConfig* config, const char* fmt, ...);
+        bool TextMDLink(const std::string& markdown_text, const TooltipConfig* config = nullptr);
+
+        // Single-line / Non-Wrapping Markdown (never auto-wraps; single line per '\n'):
+        bool TextMDUnformatted(const char* markdown_text, const TooltipConfig* config = nullptr);
+        bool TextMDUnformatted(const std::string& markdown_text, const TooltipConfig* config = nullptr);
 
         // High-level Markdown Proxy (explicit ID and hover state):
         bool TextMDProxy(ImGuiID id, bool is_hovered, const char* fmt, ...);
@@ -237,7 +249,6 @@ namespace ImGui {
         bool TextMDProxy(const char* str_id, bool is_hovered, const char* fmt, ...);
         bool TextMDProxy(ImGuiID id, bool is_hovered, const std::string& markdown_text, const TooltipConfig* config = nullptr);
         bool TextMDProxy(const char* str_id, bool is_hovered, const std::string& markdown_text, const TooltipConfig* config = nullptr);
-        bool TextUnformattedMDProxy(ImGuiID id, bool is_hovered, const char* text, const char* text_end = nullptr, const TooltipConfig* config = nullptr);
 
         // Explicitly opt the preceding widget into click-to-toggle tooltip behavior for the current frame:
         void ToggleOnClick(bool enable = true);
@@ -254,6 +265,7 @@ namespace ImGui {
         bool BeginStationaryTooltipProxy(ImGuiID id, bool is_hovered, const Config* cfg = nullptr);
         bool BeginStationaryTooltip(ImGuiID id, const Config* cfg = nullptr);
         bool BeginStationaryTooltip(const char* str_id, const Config* cfg = nullptr);
+        void EndStationaryTooltip();
         void EndStationaryTooltip(ImGuiID id);
         void EndStationaryTooltip(const char* str_id);
         void ClearActiveTooltip();

@@ -18,8 +18,8 @@ Unlike full Markdown documents (which enforce paragraph margins, headers, block 
    Inline badges, pills, `<kbd>` keycaps, and icons automatically compute font metrics (`Font->Ascent`, `Font->Descent`) to align their visual center with the surrounding text baseline, completely eliminating vertical text jitter.
 5. **Universal Procedural Vector Icons**:
    Full integration with `imgui_icons.h` -- supports `<icon caret-up />`, emoji shortcodes (`:gear:`), raw Unicode glyphs (`▲`, `↺`), and named memory textures.
-6. **Layout Pre-Measurement (`ImGui::CalcTextStyledSize`)**:
-   Calculates exact rendered dimensions in pixels without drawing to the screen.
+6. **Layout Pre-Measurement**:
+   For measuring wrapped multi-line rich text or Markdown blocks prior to rendering, use `ImGui::MD::CalcSize(...)` (aliased as `ImGui::MD::CalcTextSize(...)`) in `extensions/Markdown/imgui_markdown_ext.h`.
 
 ---
 
@@ -32,8 +32,8 @@ Traditional Dear ImGui applications pass raw `ImFont*` pointers across classes o
 Font roles decouple your layout code from font assets:
 
 ```cpp
-#include "ImgWindow/contrib/imgee.h"
-// (Or standalone: #include "ImGee/imgee.h")
+#include "imgee.h"
+// (Or a-la-carte: #include "extensions/Typography/imgui_styled_text.h", or via ImgWindow: #include "ImgWindow/contrib/imgee.h")
 
 // Available Roles in namespace ImGui:
 enum class ImFontRole : int {
@@ -60,7 +60,7 @@ During startup, bind your loaded `ImFont*` handles to semantic roles (if you loa
 
 ```cpp
 void InitializeFonts() {
-    auto atlas = ImgWindow::sFontAtlas; // (or ImGui::GetIO().Fonts in standalone ImGui)
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts; // (or ImgWindow::sFontAtlas when hosted in ImgWindow)
     ImFont* fontRegular = atlas->AddFontFromFileTTF("fonts/Roboto-Regular.ttf", 15.0f);
     ImFont* fontBold    = atlas->AddFontFromFileTTF("fonts/Roboto-Bold.ttf", 15.0f);
     ImFont* fontTitle   = atlas->AddFontFromFileTTF("fonts/Roboto-Bold.ttf", 20.0f);
@@ -92,7 +92,9 @@ Use RAII guards to push and pop font roles safely:
 
 ## 2. Inline StyledText Engine (`imgui_styled_text.h`)
 
-`ImGui::StyledText` parses lightweight XML-style tags and renders continuous text flows across lines.
+`ImGui::StyledText` parses lightweight XML-style tags and renders continuous text flows across lines with unbroken baseline alignment across fonts, capsules, keycaps, and icons.
+
+![Semantic Typography & Inline StyledText: Font role hierarchy, baseline-aligned badges and pills, keycaps, and vector icons](../../docs/images/fig_typography_styled_text.png)
 
 ### Function Signatures
 
@@ -102,7 +104,11 @@ Like standard `ImGui::Text()`, `StyledText` uses `printf`-style variadic format 
 void ImGui::StyledText(const char* fmt, ...);
 void ImGui::StyledTextWrapped(const char* fmt, ...);
 void ImGui::StyledTextUnformatted(const char* text, const char* text_end = nullptr);
+void ImGui::StyledTextWrappedUnformatted(const char* text, const char* text_end = nullptr);
 ```
+
+> [!NOTE]
+> **Pure XML-Tag Mode (Zero Markdown Parsing):** Both `StyledText` and `StyledTextWrapped` (and their `*Unformatted` forms) stay strictly in pure XML-tag mode with native word- and capsule-aware wrapping -- they never parse Markdown syntax (`_`, `*`, `#`, `>`, backticks), so underscored identifiers and simulation datarefs (such as `sim/cockpit2/gauges_0`) always print literally.
 
 ### Basic Usage
 
@@ -134,7 +140,7 @@ ImGui::StyledTextWrapped("Notice: Route clearance is <i>pending</i> from <color=
 | **Badges** | `<badge=primary>v1.14</badge>` | Inline rounded badge pill |
 | **Pills** | `<pill color=#2ecc71>ARMED</pill>` | Interactive status pill with background color |
 | **Keys** | `<kbd>Ctrl+C</kbd>` | 3D-styled keyboard keycap |
-| **Textures** | `<img name="my_logo" width=24 height=24 />` | In-memory texture registered via `ImgWindow::RegisterMemoryImage` |
+| **Textures** | `<img name="my_logo" width=24 height=24 />` | Named texture resolved via `ImGui::SetNamedTextureResolver` / `ImGee::HostBackend::ResolveNamedTexture` (or `ImgWindow::RegisterNamedTexture` / `RegisterMemoryImage` when hosted in `ImgWindow`) |
 | **Vector Icons**| `<icon caret-up />`, `:gear:`, `▲` | Procedural vector icon from `imgui_icons.h` |
 
 ---
@@ -163,25 +169,24 @@ ImGui::MonoText("ICAO: %s | SQUAWK: %04d", callsign, squawk);
 
 ## 4. In-Memory Image & Icon Integration
 
-The StyledText engine directly integrates with named memory textures (`ImgWindow::RegisterMemoryImage` or `ImGui::MarkdownImageService`) and procedural vector icons.
+The StyledText engine integrates directly with named textures (resolved via `ImGui::SetNamedTextureResolver` or `ImGee::HostBackend::ResolveNamedTexture`, and automatically bridged to `ImgWindow::RegisterNamedTexture` / `ImgWindow::RegisterMemoryImage` when `ImgWindow.h` is present) as well as procedural vector icons.
 
 ### In-Memory Textures (`<img ... />`)
 ```cpp
-// Static embedded PNG array:
-static const unsigned char g_BeaconPng[] = { 0x89, 0x50, 0x4e, 0x47, ... };
+// Register a named-texture resolver callback in standalone Dear ImGui apps:
+ImGui::SetNamedTextureResolver([](const char* name, ImVec2* outSize) -> ImTextureID {
+    return MyTextureRegistry_Find(name, outSize);
+});
+// (Or set ImGee::HostBackend::ResolveNamedTexture via ImGee::SetHostBackend(...).)
 
-// 1. Register texture:
-int w = 0, h = 0;
-ImgWindow::RegisterMemoryImage("avionics_beacon", g_BeaconPng, sizeof(g_BeaconPng), &w, &h);
+// 1. Render inline with text:
+ImGui::StyledText("Server: <img name='status_beacon' width=20 height=20 /> ONLINE");
 
-// 2. Render inline with text:
-ImGui::StyledText("Beacon: <img name='avionics_beacon' width=20 height=20 /> ONLINE");
+// 2. Embedded inside an icon pill:
+ImGui::StyledText("Pipeline: <pill icon=status_beacon color=#2ecc71>ACTIVE</pill>");
 
-// 3. Embedded inside an icon pill:
-ImGui::StyledText("Transponder: <pill icon=avionics_beacon color=#2ecc71>ACTIVE</pill>");
-
-// 4. Standalone unary annunciator:
-ImGui::StyledText("Master Warning: <pill icon=avionics_beacon color=#e74c3c />");
+// 3. Standalone unary indicator:
+ImGui::StyledText("Alert: <pill icon=status_beacon color=#e74c3c />");
 ```
 
 ### Procedural Vector Icons (`<icon ... />`)
@@ -200,12 +205,13 @@ ImGui::StyledText("Heading: ▲ 180° | Pitch: ▼ -2.5° | Revert: ↺");
 
 ---
 
-## 5. Pre-Measurement (`CalcTextStyledSize`)
+## 5. Pre-Measurement for Wrapped Rich Text
 
-When calculating window bounds, stationary tooltip geometry, or layout columns, compute the exact size without rendering:
+`StyledText` is an immediate-mode inline renderer without a standalone size-measurement pass. When calculating floating window bounds, stationary tooltip geometry, or wrapped column heights before drawing, use `ImGui::MD::CalcSize(...)` (aliased as `ImGui::MD::CalcTextSize(...)`) from the companion Markdown extension, which supports `<pill>`, `<badge>`, `<kbd>`, `<icon>`, and `<color>` tags:
 
 ```cpp
-ImVec2 size = ImGui::CalcTextStyledSize("Transponder: <pill color=green>ACTIVE</pill>", 300.0f);
+ImVec2 size = ImGui::MD::CalcSize(ImGui::GetID("transponder_tip"), 1,
+                                  "Transponder: <pill color=green>ACTIVE</pill>", 300.0f);
 // size.x = total rendered width in pixels
 // size.y = total rendered height in pixels
 ```

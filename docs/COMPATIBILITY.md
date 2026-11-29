@@ -15,7 +15,7 @@
 
 * Read from `sim/joystick/joystick_axis_values[]`; X-Plane's binding of each axis from
   `joystick_axis_assignments[]` (shown as "role N": the names of the numbers are not published).
-  **Add a lever > Write the axes to the log** lists them, to match numbers to names.
+  **Add a lever > Axes to log** lists them, to match numbers to names.
 * An axis bound to the throttle in X-Plane is fine: the throttle override replaces it.
 
 ## Not overridable in X-Plane

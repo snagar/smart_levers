@@ -19,7 +19,10 @@
 
 #pragma once
 
-#if !defined(CONTRIB_DISABLE_FILE_DIALOG) && \
+#if !defined(IMGEE_DISABLE_WIDGETS) && \
+    !defined(IMGEE_DISABLE_FILE_DIALOG) && \
+    !defined(IMGEE_DISABLE_FILE_PICKER) && \
+    !defined(CONTRIB_DISABLE_FILE_DIALOG) && \
     !defined(CONTRIB_DISABLE_FILE_PICKER) && \
     !defined(IMGUI_CONTRIB_DISABLE_FILE_DIALOG) && \
     !defined(IMGUI_CONTRIB_DISABLE_FILE_PICKER) && \
@@ -126,7 +129,7 @@ namespace ImGui {
             // Convert UTF-8 path to wide string for Windows Unicode API
             int wlen = MultiByteToWideChar(CP_UTF8, 0, search_mask.c_str(), -1, NULL, 0);
             if (wlen <= 0) return entries;
-            std::vector<wchar_t> wmask(wlen);
+            std::vector<wchar_t> wmask(static_cast<size_t>(wlen));
             MultiByteToWideChar(CP_UTF8, 0, search_mask.c_str(), -1, wmask.data(), wlen);
 
             WIN32_FIND_DATAW fd;
@@ -137,7 +140,7 @@ namespace ImGui {
                 // Convert back from wide to UTF-8
                 int nlen = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, NULL, 0, NULL, NULL);
                 if (nlen <= 0) continue;
-                std::vector<char> nbuf(nlen);
+                std::vector<char> nbuf(static_cast<size_t>(nlen));
                 WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, nbuf.data(), nlen, NULL, NULL);
                 std::string fname = nbuf.data();
 
@@ -212,7 +215,7 @@ namespace ImGui {
 #if defined(_WIN32)
             int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, NULL, 0);
             if (wlen <= 0) return false;
-            std::vector<wchar_t> wpath(wlen);
+            std::vector<wchar_t> wpath(static_cast<size_t>(wlen));
             MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen);
             DWORD dwAttrib = GetFileAttributesW(wpath.data());
             return (dwAttrib != INVALID_FILE_ATTRIBUTES && !(dwAttrib & FILE_ATTRIBUTE_DIRECTORY));
@@ -381,9 +384,9 @@ namespace ImGui {
 
         if (can_fit_same_line) {
             ImGui::TextUnformatted(state.current_dir.c_str());
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", state.current_dir.c_str());
-            }
+#if defined(IMGUI_TOOLTIP_EXT_H) && !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP)
+            ImGui::TimedTooltip::Text("%s", state.current_dir.c_str());
+#endif
             ImGui::SameLine(win_w - search_box_w - ImGui::GetStyle().WindowPadding.x);
             ImGui::SetNextItemWidth(search_box_w);
             if (ImGui::InputTextWithHint("##search", "Search...", state.filter_buf, sizeof(state.filter_buf))) {
@@ -391,9 +394,9 @@ namespace ImGui {
             }
         } else {
             ImGui::TextUnformatted(state.current_dir.c_str());
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", state.current_dir.c_str());
-            }
+#if defined(IMGUI_TOOLTIP_EXT_H) && !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP)
+            ImGui::TimedTooltip::Text("%s", state.current_dir.c_str());
+#endif
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::InputTextWithHint("##search", "Search...", state.filter_buf, sizeof(state.filter_buf))) {
                 // Filter string updated
@@ -610,9 +613,9 @@ namespace ImGui {
 
         if (can_fit_same_line) {
             ImGui::TextUnformatted(state.current_dir.c_str());
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", state.current_dir.c_str());
-            }
+#if defined(IMGUI_TOOLTIP_EXT_H) && !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP)
+            ImGui::TimedTooltip::Text("%s", state.current_dir.c_str());
+#endif
             ImGui::SameLine(win_w - search_box_w - ImGui::GetStyle().WindowPadding.x);
             ImGui::SetNextItemWidth(search_box_w);
             if (ImGui::InputTextWithHint("##save_search", "Search...", state.filter_buf, sizeof(state.filter_buf))) {
@@ -620,9 +623,9 @@ namespace ImGui {
             }
         } else {
             ImGui::TextUnformatted(state.current_dir.c_str());
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", state.current_dir.c_str());
-            }
+#if defined(IMGUI_TOOLTIP_EXT_H) && !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP)
+            ImGui::TimedTooltip::Text("%s", state.current_dir.c_str());
+#endif
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::InputTextWithHint("##save_search", "Search...", state.filter_buf, sizeof(state.filter_buf))) {
                 // Filter updated

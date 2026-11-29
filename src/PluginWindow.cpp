@@ -2,6 +2,7 @@
 
 #include "PluginWindow.h"
 
+#include <algorithm>
 #include <string>
 
 #include "fmt/format.h"
@@ -13,6 +14,7 @@
 #include "shared/profile/ProfileSet.h"
 #include "shared/settings/Settings.h"
 #include "shared/ui/Clipboard.h"
+#include "shared/ui/Fonts.h"
 #include "shared/ui/Steps.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/Widgets.h"
@@ -20,10 +22,11 @@
 namespace sl {
 
 PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
-                           engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused, int width, int height)
+                           engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused,
+                           std::function<void(int)> setSizeStep, int width, int height)
     : ImgWindow(WindowGeometry::Centered(width, height, xplm_WindowDecorationRoundRectangle), xplm_WindowDecorationRoundRectangle,
                 xplm_WindowLayerFloatingWindows),
-      mCtx{profiles, settings, axes, throttles, {}, std::move(setPaused), {}, {}, false},
+      mCtx{profiles, settings, axes, throttles, {}, std::move(setPaused), std::move(setSizeStep), {}, {}, false},
       mProfiles(mCtx),
       mLevers(mCtx),
       mMappings(mCtx),
@@ -76,6 +79,8 @@ void PluginWindow::Size_cai(int& width, int& height) const
 // Draws the step strip, the page and the status line.
 void PluginWindow::buildInterface()
 {
+    // Every text of the window at the size step's base size (13 px, or 14 px when "larger").
+    fonts::PushRole_cai(fonts::Role::Regular);
     ui_steps_cai();
     const float statusH = ImGui::GetFrameHeightWithSpacing() + 2.0f;
     ImGui::BeginChild("##page", ImVec2(0.0f, -statusH));
@@ -88,6 +93,7 @@ void PluginWindow::buildInterface()
     ImGui::EndChild();
     ui_status_cai();
     mAbout.ui_draw_cai();
+    fonts::PopRole_cai();
 }
 
 // The step strip.
@@ -95,7 +101,7 @@ void PluginWindow::ui_steps_cai()
 {
     const profile::Profile* p = mCtx.profiles.Active_cai();
     const bool profileDone = p && mCtx.profiles.Confirmed_cai();
-    const bool leversDone = p && !p->levers.empty();
+    const bool leversDone = p && p->AttachedLevers_cai() > 0;
     const bool mappingsDone = p && p->ActiveMappings_cai() > 0 && !mCtx.profiles.Changed_cai();
     const bool liveDone = mCtx.throttles.Status_cai().taking;
     const ui::Step steps[] = {
@@ -123,6 +129,17 @@ void PluginWindow::ui_status_cai()
         mCtx.setPaused(true);
     }
     ImGui::SameLine();
+    // A / A+: default or larger text; at the right end of the line.
+    const bool larger = mCtx.settings.window.sizeStep > 0;
+    const char* sizeLabel = larger ? "A+##size" : "A##size";
+    const float sizeW = ImGui::CalcTextSize("A+").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const float lineEnd = ImGui::GetContentRegionMax().x;
+    const float textW = std::max(40.0f, lineEnd - ImGui::GetCursorPosX() - sizeW - ImGui::GetStyle().ItemSpacing.x);
+    const float textX = ImGui::GetCursorPosX();
+    ImGui::SetCursorPosX(lineEnd - sizeW);
+    if (ui::ui_button_cai(sizeLabel, ImVec2(sizeW, 0)) && mCtx.setSizeStep)
+        mCtx.setSizeStep((mCtx.settings.window.sizeStep + 1) % info::kSizeSteps);
+    ImGui::SameLine(textX);
     ImGui::AlignTextToFramePadding();
     if (mCtx.message != mShownMessage) {               // a new message: shown for 8 seconds
         mShownMessage = mCtx.message;
@@ -132,8 +149,7 @@ void PluginWindow::ui_status_cai()
         mShownMessage.clear();
     }
     if (!mCtx.message.empty()) {
-        ui::ui_text_ellipsis_cai(mCtx.message, ImGui::GetContentRegionAvail().x,
-                                 mCtx.messageIsError ? &ui::theme::kErrorText : &ui::theme::kText);
+        ui::ui_text_ellipsis_cai(mCtx.message, textW, mCtx.messageIsError ? &ui::theme::kErrorText : &ui::theme::kText);
         return;
     }
     const profile::Profile* p = mCtx.profiles.Active_cai();
@@ -145,10 +161,10 @@ void PluginWindow::ui_status_cai()
     else if (!p)
         line = "No profile in use";
     else if (!mCtx.profiles.Confirmed_cai())
-        line = fmt::format("\"{}\" waits for \"Use on this aircraft\"", p->name);
+        line = fmt::format("\"{}\" waits for \"Activate profile on this aircraft\"", p->name);
     else
         line = fmt::format("\"{}\": no throttle mapping on", p->name);
-    ui::ui_text_ellipsis_cai(line, ImGui::GetContentRegionAvail().x, status.taking ? &ui::theme::kSavedText : &ui::theme::kTextDim);
+    ui::ui_text_ellipsis_cai(line, textW, status.taking ? &ui::theme::kSavedText : &ui::theme::kTextDim);
 }
 
 } // namespace sl

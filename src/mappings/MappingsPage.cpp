@@ -14,6 +14,7 @@
 #include "shared/levers/LeverMath.h"
 #include "shared/log/Log.h"
 #include "shared/profile/ProfileSet.h"
+#include "shared/ui/Fonts.h"
 #include "shared/ui/Theme.h"
 #include "shared/ui/Widgets.h"
 #include "shared/util/Utils.h"
@@ -52,14 +53,14 @@ void MappingsPage::ui_draw_cai()
 {
     profile::Profile* p = mCtx.profiles.Active_cai();
     if (!p) {
-        ui::ui_wrapped_text_cai("First pick a profile and press \"Use on this aircraft\" (step 1).", &ui::theme::kChangedText);
+        ui::ui_wrapped_text_cai("First pick a profile and press \"Activate profile on this aircraft\" (step 1).", &ui::theme::kChangedText);
         if (ui::ui_button_cai("Go to step 1"))
             mCtx.show(Page::Profiles);
         return;
     }
     if (!p->FindLever_cai(mCtx.selectedLever))
         mCtx.selectedLever = p->levers.empty() ? std::string() : p->levers.front().id;
-    const float leftW = std::max(130.0f, ImGui::GetContentRegionAvail().x * 0.26f);
+    const float leftW = std::max(ui::Px_cai(130.0f), ImGui::GetContentRegionAvail().x * 0.26f);
     ImGui::BeginChild("##leversLeft", ImVec2(leftW, 0.0f), ImGuiChildFlags_Borders);
     ui_levers_cai(*p);
     ImGui::EndChild();
@@ -69,53 +70,51 @@ void MappingsPage::ui_draw_cai()
     if (lever)
         ui_lever_cai(*p, *lever);
     else
-        ui::ui_wrapped_text_cai("No levers yet. Press \"+ Add a lever\" and move one.", &ui::theme::kTextDim);
+        ui::ui_wrapped_text_cai("No levers yet: add them on step 2, Levers.", &ui::theme::kTextDim);
     ImGui::EndChild();
 }
 
 // The levers list.
 void MappingsPage::ui_levers_cai(profile::Profile& p)
 {
+    fonts::PushRole_cai(fonts::Role::Title);
     ImGui::TextUnformatted("Levers");
+    fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("The physical levers of this profile. Pick one to set what it drives.");
     const float bottom = ImGui::GetFrameHeightWithSpacing() * 2.0f + 4.0f;
     ImGui::BeginChild("##leverList", ImVec2(0.0f, -bottom));
     for (const profile::Lever& lever : p.levers) {
         ImGui::PushID(lever.id.c_str());
-        if (ImGui::Selectable(lever.name.c_str(), lever.id == mCtx.selectedLever)) {
+        fonts::PushRole_cai(fonts::Role::Tree);
+        if (ImGui::Selectable(lever.name.c_str(), lever.id == mCtx.selectedLever))
             mCtx.selectedLever = lever.id;
-            mConfirmRemove = false;
-        }
-        ImGui::TextDisabled("  axis %d", lever.axis);
+        fonts::PopRole_cai();
+        if (lever.axis >= 0)
+            ImGui::TextDisabled("  axis %d", lever.axis);
+        else
+            ImGui::TextDisabled("  no axis");
         ImGui::PopID();
     }
     ImGui::EndChild();
-    if (ui::ui_button_cai("+ Add a lever", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+    if (ui::ui_button_cai("< Levers", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
         mCtx.show(Page::Levers);
-    const bool picked = p.FindLever_cai(mCtx.selectedLever) != nullptr;
-    if (!mConfirmRemove) {
-        if (ui::ui_color_button_cai("Remove", ImVec2(ImGui::GetContentRegionAvail().x, 0), ui::theme::kError, picked))
-            mConfirmRemove = true;
-    } else if (ui::ui_color_button_cai("Sure? Remove", ImVec2(ImGui::GetContentRegionAvail().x, 0), ui::theme::kError, picked)) {
-        LOG_INFO("lever {} removed", mCtx.selectedLever);
-        p.RemoveLever_cai(mCtx.selectedLever);
-        mCtx.profiles.MarkChanged_cai();
-        mCtx.selectedLever.clear();
-        mConfirmRemove = false;
-    }
+    ImGui::TextDisabled("add, rename, detach");
 }
 
 // The picked lever.
 void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
 {
     const int engines = mCtx.profiles.Aircraft_cai().engines > 0 ? mCtx.profiles.Aircraft_cai().engines : info::kMaxEngines;
+    // The settings scroll; Save and the next step stay in view below them.
+    const float barH = ImGui::GetFrameHeightWithSpacing() * 2.0f + 6.0f;
+    ImGui::BeginChild("##leverSettings", ImVec2(0.0f, -barH));
     // The name.
     if (mNameFor != lever.id) {
         std::snprintf(mName, sizeof(mName), "%s", lever.name.c_str());
         mNameFor = lever.id;
     }
-    ImGui::SetNextItemWidth(140.0f);
+    ImGui::SetNextItemWidth(ui::Px_cai(140.0f));
     if (ImGui::InputText("##name", mName, sizeof(mName))) {
         const std::string name(Utils::Trim_cai(mName));
         if (!name.empty() && name != lever.name) {
@@ -125,7 +124,10 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("axis %d", lever.axis);
+    if (lever.axis >= 0)
+        ImGui::TextDisabled("axis %d", lever.axis);
+    else
+        ImGui::TextColored(ui::theme::kChangedText, "no axis (detached)");
     ImGui::SameLine();
     if (ImGui::Checkbox("Reversed", &lever.reversed))
         mCtx.profiles.MarkChanged_cai();
@@ -139,7 +141,7 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Dead zone");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SetNextItemWidth(ui::Px_cai(90.0f));
     if (ImGui::SliderInt("##deadZone", &deadZone, 0, 20, "%d %%")) {
         lever.deadZone = static_cast<float>(deadZone) / 100.0f;
         mCtx.profiles.MarkChanged_cai();
@@ -152,7 +154,9 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     ImGui::Separator();
 
     // What it drives.
-    ImGui::TextDisabled("Drives");
+    fonts::PushRole_cai(fonts::Role::Title);
+    ImGui::TextUnformatted("Drives");
+    fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("Switch a row on, then click the engine badges it drives. Filled = driven. Invert turns this one "
                            "output around (forward gives less).");
@@ -198,10 +202,11 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     ui::ui_help_marker_cai("Split: the engines in groups, one group per lever, in order (2 levers, 4 engines: 1-2 and 3-4). "
                            "One each: lever 1 > engine 1, lever 2 > engine 2... All on this lever: this lever drives every "
                            "engine, the others none. Click the badges to change any group afterwards.");
+    ImGui::EndChild();
     ui_save_bar_cai(p, engines);
 }
 
-// The throttle row of `lever`.
+// The throttle row of `lever`: on/off, Invert; the engines; the target.
 void MappingsPage::ui_throttle_row_cai(profile::Lever& lever, int engines)
 {
     profile::Mapping& m = Throttle_cai(lever);
@@ -211,7 +216,18 @@ void MappingsPage::ui_throttle_row_cai(profile::Lever& lever, int engines)
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Throttle");
-    ImGui::SameLine(ImGui::GetCursorPosX() + 8.0f);
+    ImGui::SameLine(0.0f, ui::Px_cai(24.0f));
+    if (ImGui::Checkbox("Invert", &m.invert))
+        mCtx.profiles.MarkChanged_cai();
+    ImGui::SameLine();
+    ui::ui_help_marker_cai("Invert turns this one output around: forward gives less. For a lever that reads backwards "
+                           "everywhere, use Reversed above.");
+    // The engines, on their own line (they wrap when there are many).
+    const float indent = ImGui::GetFrameHeight() * 1.9f + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::Indent(indent);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Engines");
+    ImGui::SameLine();
     int highest = engines;
     for (int e : m.engines)
         highest = std::max(highest, e);
@@ -219,7 +235,7 @@ void MappingsPage::ui_throttle_row_cai(profile::Lever& lever, int engines)
         const bool on = std::find(m.engines.begin(), m.engines.end(), e) != m.engines.end();
         const bool exists = e <= engines;
         if (e > 1)
-            ImGui::SameLine(0.0f, 3.0f);
+            ImGui::SameLine(0.0f, 4.0f);
         if (ImGui::GetContentRegionAvail().x < ImGui::GetFrameHeight() + 4.0f)
             ImGui::NewLine();
         ImGui::PushID(e);
@@ -234,17 +250,18 @@ void MappingsPage::ui_throttle_row_cai(profile::Lever& lever, int engines)
         }
         ImGui::PopID();
     }
-    ImGui::Indent(ImGui::GetFrameHeight() * 1.9f + 8.0f);
+    if (m.enabled && m.engines.empty()) {
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ui::theme::kChangedText, "< click the engines it drives");
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Target: X-Plane throttle");
     ImGui::SameLine();
     ui::ui_help_marker_cai("Writes X-Plane's own throttle (ENGN_thro_use with the throttle override, and the cockpit lever "
                            "throttle_ratio). Picking another dataref, for aircraft with their own throttle, comes in a later "
                            "build (the Dataref finder).");
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Invert", &m.invert))
-        mCtx.profiles.MarkChanged_cai();
-    ImGui::Unindent(ImGui::GetFrameHeight() * 1.9f + 8.0f);
+    ImGui::Unindent(indent);
     ImGui::PopID();
 }
 
@@ -258,14 +275,14 @@ void MappingsPage::ui_save_bar_cai(profile::Profile& p, int engines)
         if (out.drivers[static_cast<std::size_t>(e)] > 1)
             twice += fmt::format(" {}", e + 1);
     if (!twice.empty())
-        ui::ui_wrapped_text_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " Engine{} driven by two levers:{} (the last lever wins)",
-                                            twice.size() > 2 ? "s" : "", twice),
-                                &ui::theme::kChangedText);
-    const float w = ImGui::CalcTextSize("Revert").x + 24.0f;
-    const float saveW = ImGui::CalcTextSize("Save profile").x + 24.0f;
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - w - saveW - ImGui::GetStyle().ItemSpacing.x));
+        ui::ui_text_ellipsis_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " Engine{} driven by two levers:{} (the last lever wins)",
+                                             twice.size() > 2 ? "s" : "", twice),
+                                 ImGui::GetContentRegionAvail().x, &ui::theme::kChangedText);
+    else
+        ImGui::NewLine();                                   // the bar keeps its height
     const bool changed = mCtx.profiles.Changed_cai();
-    if (ui::ui_button_cai("Revert", ImVec2(w, 0), changed)) {
+    const float third = ui::ui_fill_width_cai(3);
+    if (ui::ui_button_cai("Revert", ImVec2(third, 0), changed)) {
         std::string error;
         if (mCtx.profiles.RevertActive_cai(error))
             mCtx.Say_cai("Changes dropped");
@@ -274,13 +291,19 @@ void MappingsPage::ui_save_bar_cai(profile::Profile& p, int engines)
         mNameFor.clear();
     }
     ImGui::SameLine();
-    if (ui::ui_color_button_cai("Save profile", ImVec2(saveW, 0), changed ? ui::theme::kChanged : ui::theme::kSaved, changed)) {
+    if (ui::ui_color_button_cai(changed ? "Save profile" : ICON_FA_CHECK " Saved", ImVec2(third, 0),
+                                changed ? ui::theme::kChanged : ui::theme::kSaved, changed)) {
         std::string error;
         if (mCtx.profiles.SaveActive_cai(error))
             mCtx.Say_cai(fmt::format("Saved \"{}\"", p.name));
         else
             mCtx.Say_cai(error, true);
     }
+    ImGui::SameLine();
+    // The next step: orange once there is something to check.
+    const bool ready = p.ActiveMappings_cai() > 0;
+    if (ui::ui_color_button_cai("Check live >", ImVec2(third, 0), ready ? ui::theme::kChanged : ui::theme::kButton))
+        mCtx.show(Page::Live);
 }
 
 } // namespace sl::pages

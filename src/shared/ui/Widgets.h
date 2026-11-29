@@ -15,7 +15,10 @@
 namespace sl::ui {
 
 // Disabled "(?)" marker; hovering it shows `desc`, wrapped inside the window.
-void ui_help_marker_cai(const char* desc);
+// `textSize` 0 = the help size (14 px, +1 per size step). A size given is also raised per step.
+void ui_help_marker_cai(const char* desc, float textSize = 0.0f);
+// `px` pixels at the 13 px base font, scaled to the font in use (the window's size step).
+float Px_cai(float px);
 // A small square button that is just its icon, a row high: a background
 // on hover / press, or always when `lit`; grey and not clickable when not `enabled`.
 bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color = theme::kButton, bool lit = false,
@@ -87,7 +90,11 @@ bool ui_engine_badge_cai(const char* id, int number, bool on, bool enabled = tru
 // A round state mark a text line high: a green tick (ok) or a grey cross (not), drawn as shapes.
 void ui_state_mark_cai(bool ok);
 // A horizontal bar `value` (0..1) full, `width` wide (0 = the rest of the line), with an optional mark.
-void ui_bar_cai(float value, float width = 0.0f, const ImVec4& color = theme::kButton, float mark = -1.0f);
+// With `percent`, the value is written in the middle of the bar ("61 %").
+void ui_bar_cai(float value, float width = 0.0f, const ImVec4& color = theme::kButton, float mark = -1.0f, bool percent = false);
+// A square button with `icon` drawn in its exact centre; `side` 0 = the frame height. True when clicked.
+bool ui_square_icon_button_cai(const char* id, const char* icon, float side = 0.0f, bool enabled = true,
+                               const ImVec4& color = theme::kButton);
 
 // Positions and sizes the next popup inside the current window (call before BeginPopupModal).
 void ui_popup_center_next_cai();

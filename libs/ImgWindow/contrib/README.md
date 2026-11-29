@@ -5,32 +5,32 @@ Welcome to the `contrib/` directory of **ImgWindow**.
 `ImgWindow/contrib/` is `ImgWindow`'s general **community third-party container** -- an open home for optional, community-contributed libraries, packages, and add-ons that work alongside `ImgWindow`, enhance Dear ImGui development, or both.
 
 * **`contrib.h` (Community Umbrella Header):** Pulls in all bundled packages inside `contrib/` (via `contrib/includes.h`).
-* **`contrib/ImGee/` (Inaugural Flagship Toolkit, via `contrib/imgee.h`):** Houses **[ImGee](ImGee/README.md)** (`v1.0.0`), a 100% generic, standalone-ready Dear ImGui UI toolkit (architected to live in its own dedicated GitHub repository/submodule while remaining bundled here for `ImgWindow` users out of the box).
+* **`contrib/ImGee/` (Inaugural Flagship Toolkit, via `contrib/imgee.h`):** Houses **[ImGee](https://github.com/slgoldberg/ImGee)** (`v1.5.4`, [`slgoldberg/ImGee`](https://github.com/slgoldberg/ImGee) -- live visual catalog at [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) & live browser playground at [slgoldberg.github.io/ImGee/playground](https://slgoldberg.github.io/ImGee/playground/)), a 100% generic, standalone Dear ImGui UI toolkit bundled here as a git submodule for `ImgWindow` users out of the box.
 * **Future Community Packages (`contrib/<PackageName>/`):** Third-party developers are welcome to submit independent packages under `contrib/` without coupling them to `ImgWindow` core or `ImGee`.
 
 ---
 
-## 🎯 Why ImGee? (From Debug Menus to Cockpit Instruments)
+## 🎯 Why ImGee? (From Debug Menus to Polished End-User Interfaces)
 
-Pure Dear ImGui is fundamentally an engine designed for game-dev debug menus and developer panels. When flight sim plugin authors try to build user-facing products with it, they immediately hit friction:
+Pure Dear ImGui is fundamentally an engine designed for game-dev debug menus and developer panels. When developers and plugin authors build user-facing tools with it, they immediately hit friction:
 
-* **Tooltips follow the mouse, flicker, and fall off the screen** when moving near the simulator window edges.
+* **Tooltips follow the mouse, flicker, and fall off the screen** when moving near window edges.
 * **Help text in tooltips is limited to plain ASCII strings** without headers, bullet lists, bold emphasis, or documentation links.
-* **Toggles are clunky checkboxes** rather than tactile, cockpit-grade switches with clear dual-state affordances.
-* **Sliders and combos don't respond naturally to the mouse scroll-wheel**, making fine tuning feel clumsy compared to real avionics knobs.
-* **There is no standard "revert to default" pattern**, so users fear tweaking settings lest they lose their calibrated values.
+* **Toggles are clunky checkboxes** rather than tactile pill and rocker switches with clear dual-state affordances.
+* **Sliders and combos don't respond naturally to the mouse scroll-wheel**, making fine tuning feel clumsy compared to hardware dials.
+* **There is no standard "revert to default" pattern**, so users hesitate to tweak settings lest they lose their calibrated values.
 
-Look at the spectrum of UI tasks a flight sim plugin author faces, and how **ImGee** covers them today:
+Look at the spectrum of common UI tasks, and how **ImGee** covers them today:
 
-| Common Cockpit UI Task | Vanilla Dear ImGui Friction | ImGee Solution |
+| Common UI Task | Vanilla Dear ImGui Friction | ImGee Solution |
 | :--- | :--- | :--- |
-| **Interactive Help & Manuals** | `SetTooltip()` follows the mouse cursor, flickers, and clips outside simulator window boundaries. Limited to plain ASCII strings. | **`ImGui::TimedTooltip` & `ImGui::MD`**<br>Stationary anchor after initial delay, low-water wheel reset, smart cursor-avoidance and screen-edge clamping, and full Markdown rendering. |
-| **Two-Position Switches** | Clunky `[x]` checkboxes with no visual state distinction or dual-label tooltips. | **`ImGui::ToggleButton`**<br>Animated physical rocker/toggle switches with font-relative scaling, custom palettes, and automatic dual-state tooltips (`"Off Hint", "On Hint"`). |
-| **Avionics Dials & Adjusters** | Requires click-and-drag. The mouse wheel does nothing, requiring awkward custom tracking. | **`ImGui::MouseWheelSlider` / `MouseWheelDrag` / `MouseWheelCombo`**<br>Natural mouse-wheel stepping with configurable increments and fine-tune modifier keys. |
+| **Interactive Help & Manuals** | `SetTooltip()` follows the mouse cursor, flickers, and clips outside window boundaries. Limited to plain ASCII strings, and building an in-app manual window takes hundreds of lines of boilerplate. | **`ImGui::DocumentViewer`, `ImgDocWindow`, `ImGui::TimedTooltip` & `ImGui::MD`**<br>Turnkey 2-row zoomable Markdown manual viewer with TOC jump pulldown, opacity/theme chrome, image lightboxes, and stationary delayed tooltips. |
+| **Two-Position Switches** | Clunky `[x]` checkboxes with no visual state distinction or dual-label tooltips. | **`ImGui::ToggleButton`**<br>Animated pill and dual-rocker switches with font-relative scaling, custom palettes, and automatic dual-state tooltips (`"Off Hint", "On Hint"`). |
+| **Rotary Knobs & Wheel Sliders** | Requires click-and-drag. The mouse wheel does nothing, requiring awkward custom tracking. | **`ImGui::Knob` / `MouseWheelSlider` / `MouseWheelDrag` / `MouseWheelCombo`**<br>Natural mouse-wheel stepping with configurable increments and 270-degree rotary dials. |
 | **Fearless Settings Tweaking** | No standard "revert to default" pattern; users hesitate to adjust complex tuning parameters. | **`ImGui::AdjustItemOnMouseWheel` & Reset Chasers**<br>Inline 1-click restore-to-default icon chaser with instant undo history. |
 | **One-Click Clipboard Copying** | Requires manual clipboard handling, lacks transient visual feedback, and twitches layout. | **`ImGui::CopyButton` & `CopyLastItemButton`**<br>Procedural vector icons (clipboard & checkmark), 1.5s feedback, anti-twitch sizing, and automatic chaser extraction from InputText. |
 | **Interactive Data Tables** | Tables require dozens of manual `TableSetupColumn` / `TableHeadersRow` lines, manual sort callbacks, and custom sizing persistence. | **`ImGui::MD` CommonMark Tables**<br>Standard GFM table syntax with tristate column sorting, divider drag resizing, right-border width grip, A/B toggle memory, and 2-tier comment persistence (`<!-- table-preset: ... -->` / `<!-- table-state: ... -->`). |
-| **Universal Vector Icons & Glyphs** | Missing glyph diamond boxes (``) when font atlases omit extended Unicode blocks (e.g. `↺`, `▲`, `▼`, `✓`, `⚙`). | **`ImGui::Icon` & Procedural Engine**<br>Zero-texture, zero-font procedural vector icon engine. Markdown `<icon ...>`, emoji shortcodes (`:gear:`), fallback link macros (`#[^](ICON_CARET_UP)`), and automatic raw Unicode glyph rescue. |
+| **Universal Vector Icons & Glyphs** | Missing glyph diamond boxes (`?`) when font atlases omit extended Unicode blocks (e.g. `↺`, `▲`, `▼`, `✓`, `⚙`). | **`ImGui::Icon` & Procedural Engine**<br>Zero-texture, zero-font procedural vector icon engine. Markdown `<icon ...>`, emoji shortcodes (`:gear:`), fallback link macros (`#[^](ICON_CARET_UP)`), and automatic raw Unicode glyph rescue. |
 | **External Docs & Web Links** | Raw text URLs or awkward styled buttons with default arrow cursors. | **`ImGui::ButtonLink`, `TextLink`, `MenuItemLink`**<br>Native OS hand cursors (`ImGuiMouseCursor_Hand`), hover underlines, and one-click browser launch via `XPLMOpenURL`. |
 
 
@@ -47,6 +47,8 @@ Using ImGee (or the full `contrib/` container) requires zero setup or CMake chan
 // (Or include ImgWindow's community umbrella header for all contrib/ packages):
 // #include "contrib.h"
 ```
+
+*(Note: `contrib/ImGee` is bundled as a git submodule inside `ImgWindow`. Make sure your repository was cloned or updated with `git submodule update --init --recursive` so `contrib/ImGee/` is populated on disk.)*
 
 > [!IMPORTANT]
 > **macOS Developers: Enable OS Clipboard (`IMGUI_ENABLE_OSX_DEFAULT_CLIPBOARD_FUNCTIONS`)**  
@@ -82,7 +84,7 @@ ImGui::TimedTooltip::Text("Hover-delayed stationary tooltip.");
 
 ## Ecosystem Organization: Multi-Package Container Architecture
 
-The `contrib/` directory serves as an extensible **community container** for Dear ImGui enhancements. Its flagship suite is **`ImGee`**, an avionics-grade toolkit designed specifically for flight-deck instruments and X-Plane plugin interfaces.
+The `contrib/` directory serves as an extensible **community container** for Dear ImGui enhancements. Its flagship suite is **`ImGee`**, a general-purpose modern ergonomic UI toolkit for Dear ImGui (battle-tested across desktop tools and X-Plane plugin interfaces).
 
 ```
 ImgWindow/
@@ -90,23 +92,38 @@ ImgWindow/
 └── contrib/
     ├── includes.h                         # Level-1 Container Switchboard (cascades to packages)
     ├── imgee.h                            # Convenience forwarder strictly for ImGee (-> ImGee/imgee.h)
+    ├── imgee_demo.h                       # Opt-in 8-tab interactive showcase forwarder (-> ImGee/imgee_demo.h)
+    ├── ImgDocWindow.h                     # Optional turnkey X-Plane manual window subclassing ImgWindow
     │
-    ├── ImGee/                             # Package 1: ImGee Avionics & Desktop UI Toolkit (v1.0.0)
+    ├── ImGee/                             # Package 1: ImGee Modern Ergonomic UI Toolkit (v1.5.4)
     │   ├── imgee.h                        # Canonical ImGee master header & IMGEE_* switches
+    │   ├── imgee_demo.h                   # Opt-in 8-tab interactive showcase (ShowImGeeDemoWindow/Content)
     │   ├── imgee-global.h                 # Opt-in global namespace aliases
-    │   ├── docs/                          # ImGee User Guide & UX Design Manifesto (MD + PDF)
-    │   ├── extensions/                    # Subsystems (Typography, Markdown, TimedTooltip)
-    │   ├── widgets/                       # Immediate-mode controls, file dialogs & vector icons
-    │   └── themes/                        # Curated studio & cockpit palettes (Charcoal, Rusty)
+    │   ├── docs/                          # Visual Dashboard (index.html), User Guide & UX Manifesto (MD + PDF)
+    │   ├── extensions/                    # Subsystems (Typography, Markdown, TimedTooltip, Viewport, DocViewer)
+    │   ├── widgets/                       # Immediate-mode controls, Menu Strips, file dialogs & vector icons
+    │   └── themes/                        # Curated color palettes (Charcoal, Rusty, Paper Light)
     │
     ├── extensions/                        # Backward-Compatible Forwarding Headers
     └── widgets/                           # Backward-Compatible Forwarding Headers
 ```
 
 ### 1. ImGee Suite (`contrib/ImGee/`)
-The complete avionics and flight-sim UI design system. See &rarr; **[ImGee User Guide](ImGee/docs/ImGee_User_Guide.md)** and **[contrib/ImGee/README.md](ImGee/README.md)**.
+The complete modern ergonomic UI toolkit for Dear ImGui. Browse all 20 headers visually on the **[ImGee Visual Dashboard](https://slgoldberg.github.io/ImGee/)**, or see **[ImGee User Guide](https://github.com/slgoldberg/ImGee/blob/master/docs/ImGee_User_Guide.md)** and **[ImGee README](https://github.com/slgoldberg/ImGee/blob/master/README.md)**.
 
-### 2. Zero-Breakage Forwarding Shims (`contrib/extensions/`, `contrib/widgets/`)
+### 2. Turnkey X-Plane Manual Window (`contrib/ImgDocWindow.h`)
+Want a complete in-sim Markdown User Guide window (with `1.0x` zoom/TOC/opacity/theme header chrome, proportional X-Plane window scaling, Pop-Out/VR transitions, and automatic plugin-relative image/file lookup) while keeping core `ImgWindow.h` 100% decoupled? Include `contrib/ImgDocWindow.h`:
+
+```cpp
+#include "contrib/ImgDocWindow.h"
+
+auto manual = std::make_unique<ImgDocWindow>("My Plugin -- User Guide");
+manual->LoadMarkdownFile("docs/User_Guide.md");   // Resolves relative to your plugin folder!
+manual->SetCompanionPdfPath("docs/User_Guide.pdf");
+manual->SetVisible(true);
+```
+
+### 3. Zero-Breakage Forwarding Shims (`contrib/extensions/`, `contrib/widgets/`)
 To guarantee 100% backward compatibility for existing code and downstream CI pipelines, thin forwarding headers remain in `contrib/extensions/` and `contrib/widgets/`, routing cleanly to their canonical locations in `contrib/ImGee/`.
 
 ---
@@ -134,6 +151,8 @@ Uncomment or pass any of these macros to selectively exclude individual ImGee su
 | **`IMGEE_DISABLE_TYPOGRAPHY`** | `CONTRIB_DISABLE_TYPOGRAPHY` | Excludes `ImFontRole` and `ImGui::StyledText`. |
 | **`IMGEE_DISABLE_MARKDOWN`** | `CONTRIB_DISABLE_MARKDOWN` | Excludes Markdown parser, GFM tables, and callouts. |
 | **`IMGEE_DISABLE_TIMED_TOOLTIP`** | `CONTRIB_DISABLE_TIMED_TOOLTIP` | Excludes stationary delayed tooltip engine. |
+| **`IMGEE_DISABLE_ZOOMABLE_VIEWPORT`** | `CONTRIB_DISABLE_ZOOMABLE_VIEWPORT` | Excludes zoomable child viewport container (`BeginZoomedViewport`). |
+| **`IMGEE_DISABLE_DOC_VIEWER`** | `CONTRIB_DISABLE_DOC_VIEWER` | Excludes composite `ImGui::DocumentViewer` extension. |
 | **`IMGEE_DISABLE_KNOBS`** | `CONTRIB_DISABLE_KNOBS` | Excludes avionics rotary knobs, dials, and detents. |
 | **`IMGEE_DISABLE_MOUSE_WHEEL_CONTROLS`** | `CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS` | Excludes mouse-wheel sliders, drags, combos, and reset buttons. |
 | **`IMGEE_DISABLE_BADGES`** | `CONTRIB_DISABLE_BADGES` | Excludes status badges, pills, annunciators, and keycaps. |
@@ -152,6 +171,6 @@ Uncomment or pass any of these macros to selectively exclude individual ImGee su
 We welcome community contributions!
 
 1. **Contributing a New Third-Party Package (`contrib/<PackageName>/`):** If you have built a standalone library, utility, or add-on that works with `ImgWindow` or Dear ImGui, place it in its own self-contained folder under `contrib/<PackageName>/` with a primary `.h` entry point, license header, and `README.md`.
-2. **Contributing to ImGee (`contrib/ImGee/`):** To propose a new widget, theme, or extension for the **ImGee** toolkit itself, see the architecture and namespacing guidelines in **[`contrib/ImGee/README.md`](ImGee/README.md)**.
+2. **Contributing to ImGee (`contrib/ImGee/`):** To propose a new widget, theme, or extension for the **ImGee** toolkit itself, see the architecture and namespacing guidelines in **[`slgoldberg/ImGee`](https://github.com/slgoldberg/ImGee/blob/master/README.md)**.
 3. **Keep Dependencies Minimal:** Header-only or clean single-file implementations with zero build-system friction are strongly preferred.
 4. **Open a PR:** Submit a Pull Request against the repository with a clear description and sample screenshot or code snippet.

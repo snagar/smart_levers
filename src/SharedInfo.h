@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.1";     // change before a release
-inline constexpr std::string_view kBuild        = "1";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "12";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
@@ -27,6 +27,9 @@ inline constexpr std::string_view kCmdBringWindowDesc = "Smart Levers: bring the
 inline constexpr std::string_view kMenuPause    = "Pause / resume the levers";
 inline constexpr std::string_view kCmdPause     = "smart_levers/pause_toggle";
 inline constexpr std::string_view kCmdPauseDesc = "Smart Levers: pause (give the levers back to X-Plane) or resume";
+inline constexpr std::string_view kMenuTextSize = "Text size: default / larger";
+inline constexpr std::string_view kCmdTextSize  = "smart_levers/toggle_text_size";
+inline constexpr std::string_view kCmdTextSizeDesc = "Smart Levers: switch the window between default and larger text";
 
 // --- About box -----------------------------------------------------------------------
 inline constexpr std::string_view kDesignedBy   = "Snagar.Dev";
@@ -45,12 +48,35 @@ inline constexpr int            kLogKeptCopies      = 2;                    // <
 // --- Window --------------------------------------------------------------------------
 // The defaults only: [window] width / height in smart_levers.ini override them (for testing
 // sizes), and the size the user resizes to is saved there. 2D and VR use the same size.
-inline constexpr int kWindowWidth     = 587;    // 2/3 of Shared Cockpit's 880 x 560
-inline constexpr int kWindowHeight    = 373;
+inline constexpr int kWindowWidth     = 646;    // 2/3 of Shared Cockpit's 880 x 560, + 10 %
+inline constexpr int kWindowHeight    = 450;
 inline constexpr int kWindowMinWidth  = 480;    // the user may resize between these
 inline constexpr int kWindowMinHeight = 320;
 inline constexpr int kWindowMaxWidth  = 1600;
 inline constexpr int kWindowMaxHeight = 1100;
+
+// Sizes: "default" (the sizes above, text 13 px) and "larger" (window +12 %, every text +1 px).
+// Ready for a third ("largest": +24 %, +2 px): raise kSizeSteps to 3 to offer it.
+inline constexpr int         kSizeSteps      = 2;     // offered to the user
+inline constexpr int         kMaxSizeSteps   = 3;     // the settings and fonts handle this many
+inline constexpr float       kSizeStepGrowth = 1.12f; // window size per step
+inline constexpr const char* kSizeStepNames[kMaxSizeSteps] = {"default", "larger", "largest"};
+
+// The default window width / height of size `step` (0 = default).
+constexpr int WindowWidthFor_cai(int step)
+{
+    float w = static_cast<float>(kWindowWidth);
+    for (int i = 0; i < step; ++i)
+        w *= kSizeStepGrowth;
+    return static_cast<int>(w + 0.5f);
+}
+constexpr int WindowHeightFor_cai(int step)
+{
+    float h = static_cast<float>(kWindowHeight);
+    for (int i = 0; i < step; ++i)
+        h *= kSizeStepGrowth;
+    return static_cast<int>(h + 0.5f);
+}
 
 // --- Files the plugin writes -----------------------------------------------------------
 inline constexpr std::string_view kSettingsFile    = "smart_levers.ini";   // in the plugin folder
@@ -62,5 +88,6 @@ inline constexpr int              kProfileFormat   = 1;                    // "f
 inline constexpr int   kMaxEngines       = 16;      // X-Plane's per-engine arrays
 inline constexpr float kDefaultDeadZone  = 0.02f;   // at each end of the travel
 inline constexpr float kLearnMinMove     = 0.15f;   // Add a lever: the axis must move this much to be picked
+inline constexpr int   kMaxLeverName     = 20;      // characters in a lever's name
 
 } // namespace sl::info

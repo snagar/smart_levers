@@ -11,8 +11,8 @@ folder, and code that several screens use is in `shared/`.
 | `PageContext.h` | What every page shares (profiles, settings, axes, throttles, go to a page) |
 | `SharedInfo.h` | Fixed values: version, names, window sizes, file names |
 | `Globals` | Runtime values: plugin / X-Plane folders, X-Plane version, VR |
-| `profiles/` | Step 1: the profiles, Use on this aircraft, Donate / About |
-| `levers/` | Step 2: Add a lever (move it to pick the axis) |
+| `profiles/` | Step 1: the profiles, Activate profile on this aircraft, Donate / About |
+| `levers/` | Step 2: Levers - add every physical lever (move it), rename, detach, delete |
 | `mappings/` | Step 3: what each lever drives, on which engines |
 | `live/` | Step 4: raw axis -> output per engine |
 | `about/` | The About popup |
@@ -26,6 +26,6 @@ folder, and code that several screens use is in `shared/`.
 
 ```
 X-Plane -> smart_levers.cpp -> flight loop: Axes -> ThrottleWriter (the profile in use)
-                            -> PluginWindow -> ProfilesPage / AddLeverPage / MappingsPage / LivePage / AboutPopup
+                            -> PluginWindow -> ProfilesPage / LeversPage / MappingsPage / LivePage / AboutPopup
                                    all through PageContext -> ProfileSet (profiles/*.json), Settings (smart_levers.ini)
 ```

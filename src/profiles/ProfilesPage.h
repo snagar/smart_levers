@@ -3,7 +3,7 @@
 // Left: the list (it scrolls), the name field for New / Duplicate / Rename, the buttons, and a
 // bar with Donate and About that stays in view however many profiles there are.
 // Right: the profile picked in the list - the aircraft it was used in, its mappings with an
-// on / off switch each (All on / All off), and "Use on this aircraft".
+// on / off switch each (All on / All off), and "Activate profile on this aircraft".
 
 #pragma once
 

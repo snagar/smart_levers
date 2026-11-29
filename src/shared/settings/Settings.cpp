@@ -21,7 +21,40 @@ bool IsOn_cai(std::string_view value)
     return lower == "1" || lower == "yes" || lower == "true" || lower == "on";
 }
 
+// The ini key for a size's width or height: "width", "width_larger", ...
+std::string SizeKey_cai(const char* what, int step)
+{
+    return step == 0 ? std::string(what) : fmt::format("{}_{}", what, info::kSizeStepNames[step]);
+}
+
 } // namespace
+
+// The width to open with at the current size.
+int WindowSettings::Width_cai() const
+{
+    const int step = std::clamp(sizeStep, 0, info::kMaxSizeSteps - 1);
+    return width[static_cast<std::size_t>(step)] > 0 ? width[static_cast<std::size_t>(step)] : info::WindowWidthFor_cai(step);
+}
+
+// The height to open with at the current size.
+int WindowSettings::Height_cai() const
+{
+    const int step = std::clamp(sizeStep, 0, info::kMaxSizeSteps - 1);
+    return height[static_cast<std::size_t>(step)] > 0 ? height[static_cast<std::size_t>(step)] : info::WindowHeightFor_cai(step);
+}
+
+// Remembers the size for the current size step.
+bool WindowSettings::Remember_cai(int w, int h)
+{
+    const std::size_t step = static_cast<std::size_t>(std::clamp(sizeStep, 0, info::kMaxSizeSteps - 1));
+    w = std::clamp(w, info::kWindowMinWidth, info::kWindowMaxWidth);
+    h = std::clamp(h, info::kWindowMinHeight, info::kWindowMaxHeight);
+    if (width[step] == w && height[step] == h)
+        return false;
+    width[step] = w;
+    height[step] = h;
+    return true;
+}
 
 // Reads the file (missing = defaults).
 bool Settings::Load_cai(const std::filesystem::path& file, std::string& error)
@@ -64,10 +97,18 @@ void Settings::FromText_cai(const std::string& text)
         const std::string value(Utils::Trim_cai(line.substr(equal + 1)));
         int number = 0;
         if (section == "window") {
-            if (key == "width" && Utils::ParseInt_cai(value, number))
-                window.width = std::clamp(number, info::kWindowMinWidth, info::kWindowMaxWidth);
-            else if (key == "height" && Utils::ParseInt_cai(value, number))
-                window.height = std::clamp(number, info::kWindowMinHeight, info::kWindowMaxHeight);
+            if (key == "size") {
+                for (int step = 0; step < info::kSizeSteps; ++step)
+                    if (Utils::Lower_cai(value) == info::kSizeStepNames[step])
+                        window.sizeStep = step;
+            }
+            for (int step = 0; step < info::kMaxSizeSteps; ++step) {
+                const std::size_t i = static_cast<std::size_t>(step);
+                if (key == SizeKey_cai("width", step) && Utils::ParseInt_cai(value, number))
+                    window.width[i] = std::clamp(number, info::kWindowMinWidth, info::kWindowMaxWidth);
+                else if (key == SizeKey_cai("height", step) && Utils::ParseInt_cai(value, number))
+                    window.height[i] = std::clamp(number, info::kWindowMinHeight, info::kWindowMaxHeight);
+            }
         } else if (section == "profiles") {
             if (key == "active")
                 activeProfile = value;
@@ -93,8 +134,18 @@ std::string Settings::ToText_cai() const
     text += ";          close X-Plane first: the plugin writes it again when it stops.\n";
     text += "; The profiles are not here: they are the .json files in the profiles folder.\n\n";
     text += "[window]\n";
-    text += fmt::format("width={}                 ; 2D and VR\n", window.width > 0 ? window.width : info::kWindowWidth);
-    text += fmt::format("height={}\n\n", window.height > 0 ? window.height : info::kWindowHeight);
+    text += fmt::format("size={}               ; default | larger: text +1 px, window +12 %\n",
+                        info::kSizeStepNames[std::clamp(window.sizeStep, 0, info::kMaxSizeSteps - 1)]);
+    for (int step = 0; step < info::kMaxSizeSteps; ++step) {
+        const std::size_t i = static_cast<std::size_t>(step);
+        if (step > 0 && window.width[i] == 0 && window.height[i] == 0)
+            continue;                                      // a size never used: left out
+        text += fmt::format("{}={}{}\n", SizeKey_cai("width", step),
+                            window.width[i] > 0 ? window.width[i] : info::WindowWidthFor_cai(step), step == 0 ? "      ; 2D and VR" : "");
+        text += fmt::format("{}={}\n", SizeKey_cai("height", step),
+                            window.height[i] > 0 ? window.height[i] : info::WindowHeightFor_cai(step));
+    }
+    text += "\n";
     text += "[profiles]\n";
     text += fmt::format("active={}\n\n", activeProfile);
     text += "[run]\n";

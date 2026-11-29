@@ -24,6 +24,7 @@ struct PageContext {
     engine::ThrottleWriter& throttles;
     std::function<void(Page)> show;          // goes to a page
     std::function<void(bool)> setPaused;     // pauses (true) or resumes the levers
+    std::function<void(int)>  setSizeStep;   // 0 default, 1 larger: text and window size
     std::string             selectedLever;   // the lever id the Mappings page edits
     std::string             message;         // one line for the status bar (an error, "Saved")
     bool                    messageIsError = false;

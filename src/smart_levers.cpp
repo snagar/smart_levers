@@ -47,6 +47,7 @@ std::unique_ptr<PluginWindow>            gWindow;
 XPLMCommandRef                           gCmdToggle = nullptr;
 XPLMCommandRef                           gCmdBringWindow = nullptr;
 XPLMCommandRef                           gCmdPause = nullptr;
+XPLMCommandRef                           gCmdTextSize = nullptr;
 XPLMMenuID                               gMenu = nullptr;
 int                                      gReshowMain = 0;   // VR: frames until the window shows again
 
@@ -65,21 +66,50 @@ void SetPaused_cai(bool paused)
         gWindow->Say_cai(paused ? "Paused: the levers are X-Plane's" : "Resumed");
 }
 
-// Remembers the window's size in the settings (2D and VR share it).
+// Remembers the window's size for the current size step (2D and VR share it).
 void RememberSize_cai()
 {
     if (!gWindow)
         return;
     int width = 0, height = 0;
     gWindow->Size_cai(width, height);
-    if (width >= sl::info::kWindowMinWidth && height >= sl::info::kWindowMinHeight &&
-        (width != gSettings.window.width || height != gSettings.window.height)) {
-        gSettings.window.width = std::min(width, sl::info::kWindowMaxWidth);
-        gSettings.window.height = std::min(height, sl::info::kWindowMaxHeight);
+    if (width >= sl::info::kWindowMinWidth && height >= sl::info::kWindowMinHeight && gSettings.window.Remember_cai(width, height)) {
         std::string error;
         gSettings.Save_cai(error);
-        LOG_DEBUG("window size {} x {} saved", gSettings.window.width, gSettings.window.height);
+        LOG_DEBUG("window size {} x {} saved ({})", width, height, sl::info::kSizeStepNames[gSettings.window.sizeStep]);
     }
+}
+
+// Switches the text and window size: 0 default, 1 larger. The open window is resized at once.
+void SetSizeStep_cai(int step)
+{
+    step = std::clamp(step, 0, sl::info::kSizeSteps - 1);
+    if (step == gSettings.window.sizeStep)
+        return;
+    RememberSize_cai();                       // the size used at the old step
+    gSettings.window.sizeStep = step;
+    sl::fonts::SetSizeStep_cai(step);
+    std::string error;
+    gSettings.Save_cai(error);
+    LOG_INFO("text size: {}", sl::info::kSizeStepNames[step]);
+    if (!gWindow)
+        return;
+    ImGuiContext* prevContext = ImGui::GetCurrentContext();
+    const int width = gSettings.window.Width_cai(), height = gSettings.window.Height_cai();
+    if (gWindow->IsInVR()) {
+        gWindow->SetWindowGeometryVR(width, height);
+    } else if (gWindow->IsPoppedOut()) {
+        int left = 0, top = 0, right = 0, bottom = 0;
+        gWindow->GetWindowGeometryOS(left, top, right, bottom);
+        gWindow->SetWindowGeometryOS(left, top, left + width, top - height);
+    } else {
+        int left = 0, top = 0, right = 0, bottom = 0;      // the top-left corner stays
+        gWindow->GetWindowGeometry(left, top, right, bottom);
+        gWindow->SetWindowGeometry(left, top, left + width, top - height);
+    }
+    gWindow->Say_cai(step == 0 ? "Text size: default" : "Text size: larger");
+    if (prevContext)
+        ImGui::SetCurrentContext(prevContext);
 }
 
 // Shows or hides the window (created on first use).
@@ -87,9 +117,8 @@ void ToggleWindow_cai()
 {
     ImGuiContext* prevContext = ImGui::GetCurrentContext();
     if (!gWindow) {
-        const int width = gSettings.window.width > 0 ? gSettings.window.width : sl::info::kWindowWidth;
-        const int height = gSettings.window.height > 0 ? gSettings.window.height : sl::info::kWindowHeight;
-        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, SetPaused_cai, width, height);
+        const int width = gSettings.window.Width_cai(), height = gSettings.window.Height_cai();
+        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, SetPaused_cai, SetSizeStep_cai, width, height);
         gWindow->SetVisible(true);          // moves itself into VR when VR is on
         gWindow->BringWindowToFront();
         LOG_DEBUG("window created {} x {} (in VR: {})", width, height, gWindow->IsInVR());
@@ -172,6 +201,8 @@ int CommandHandler_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void*)
         BringWindow_cai();
     else if (cmd == gCmdPause)
         SetPaused_cai(!gSettings.paused);
+    else if (cmd == gCmdTextSize)
+        SetSizeStep_cai((gSettings.window.sizeStep + 1) % sl::info::kSizeSteps);
     return 0;   // consumed
 }
 
@@ -186,8 +217,7 @@ void FollowVr_cai(int msg)
             gWindow->SetWindowPositioningMode(xplm_WindowVR);
     } else if (msg == XPLM_MSG_EXITING_VR && gWindow->IsInVR()) {
         // The 2D geometry is lost while in VR: back to the middle of the screen, the same size.
-        const int width = gSettings.window.width > 0 ? gSettings.window.width : sl::info::kWindowWidth;
-        const int height = gSettings.window.height > 0 ? gSettings.window.height : sl::info::kWindowHeight;
+        const int width = gSettings.window.Width_cai(), height = gSettings.window.Height_cai();
         const WindowGeometry centered = WindowGeometry::Centered(width, height);
         gWindow->SetWindowPositioningMode(xplm_WindowPositionFree);
         gWindow->SetWindowGeometry(centered.left, centered.top, centered.right, centered.bottom);
@@ -225,6 +255,8 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
         sl::log::SetLevel_cai(gSettings.logLevel == 1 ? sl::log::Level::Debug : sl::log::Level::Info);
     LOG_INFO("log level: {}{}", sl::log::IsEnabled_cai(sl::log::Level::Debug) ? "debug" : "info",
              gSettings.logLevel < 0 ? " (the build's default)" : "");
+    gSettings.window.sizeStep = std::clamp(gSettings.window.sizeStep, 0, sl::info::kSizeSteps - 1);
+    sl::fonts::SetSizeStep_cai(gSettings.window.sizeStep);
     gProfiles = std::make_unique<sl::profile::ProfileSet>(gSettings, globals.profilesFolder_cai());
     gProfiles->Load_cai();
     XPLMRegisterFlightLoopCallback(FlightLoop_cai, -1.0f, nullptr);
@@ -235,11 +267,14 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
     XPLMRegisterCommandHandler(gCmdBringWindow, CommandHandler_cai, 1, nullptr);
     gCmdPause = XPLMCreateCommand(sl::info::kCmdPause.data(), sl::info::kCmdPauseDesc.data());
     XPLMRegisterCommandHandler(gCmdPause, CommandHandler_cai, 1, nullptr);
+    gCmdTextSize = XPLMCreateCommand(sl::info::kCmdTextSize.data(), sl::info::kCmdTextSizeDesc.data());
+    XPLMRegisterCommandHandler(gCmdTextSize, CommandHandler_cai, 1, nullptr);
 
     const int slot = XPLMAppendMenuItem(XPLMFindPluginsMenu(), sl::info::kPluginName.data(), nullptr, 0);
     gMenu = XPLMCreateMenu(sl::info::kPluginName.data(), XPLMFindPluginsMenu(), slot, nullptr, nullptr);
     XPLMAppendMenuItemWithCommand(gMenu, sl::info::kMenuToggle.data(), gCmdToggle);
     XPLMAppendMenuItemWithCommand(gMenu, sl::info::kMenuPause.data(), gCmdPause);
+    XPLMAppendMenuItemWithCommand(gMenu, sl::info::kMenuTextSize.data(), gCmdTextSize);
 
     LOG_INFO("started");
     return 1;
@@ -248,7 +283,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
 PLUGIN_API void XPluginStop(void)
 {
     XPLMUnregisterFlightLoopCallback(FlightLoop_cai, nullptr);
-    for (XPLMCommandRef* cmd : {&gCmdToggle, &gCmdBringWindow, &gCmdPause}) {
+    for (XPLMCommandRef* cmd : {&gCmdToggle, &gCmdBringWindow, &gCmdPause, &gCmdTextSize}) {
         if (*cmd) {
             XPLMUnregisterCommandHandler(*cmd, CommandHandler_cai, 1, nullptr);
             *cmd = nullptr;

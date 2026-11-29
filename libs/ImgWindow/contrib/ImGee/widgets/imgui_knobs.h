@@ -29,7 +29,10 @@
 
 #pragma once
 
-#if !defined(CONTRIB_DISABLE_KNOBS) && \
+#if !defined(IMGEE_DISABLE_WIDGETS) && \
+    !defined(IMGEE_DISABLE_KNOBS) && \
+    !defined(IMGEE_DISABLE_KNOB) && \
+    !defined(CONTRIB_DISABLE_KNOBS) && \
     !defined(CONTRIB_DISABLE_KNOB) && \
     !defined(IMGUI_CONTRIB_DISABLE_KNOBS) && \
     !defined(IMGUI_CONTRIB_DISABLE_KNOB) && \
@@ -53,15 +56,68 @@
     #if __has_include("imgui_internal.h")
         #include "imgui_internal.h"
     #endif
-    #if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
-        #include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
-    #endif
 #else
     #include "imgui_internal.h"
 #endif
 
+#if !defined(IMGUI_MOUSE_WHEEL_CONTROLS_H) && \
+    !defined(IMGEE_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+    !defined(CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_MOUSE_WHEEL_CONTROLS) && \
+    !defined(IMGUI_DISABLE_MOUSE_WHEEL_CONTROLS) && \
+    defined(__has_include)
+    #if __has_include("imgui_mouse_wheel_controls.h")
+        #include "imgui_mouse_wheel_controls.h"
+    #elif __has_include("widgets/imgui_mouse_wheel_controls.h")
+        #include "widgets/imgui_mouse_wheel_controls.h"
+    #endif
+#endif
+
+#if !defined(IMGUI_TOOLTIP_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_TIMED_TOOLTIP) && \
+    !defined(CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_CONTRIB_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    !defined(IMGUI_DISABLE_TIMED_TOOLTIP) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_TIMED_TOOLTIP) && \
+    defined(__has_include)
+    #if __has_include("../extensions/TimedTooltip/imgui_tooltip_ext.h")
+        #include "../extensions/TimedTooltip/imgui_tooltip_ext.h"
+    #elif __has_include("imgui_tooltip_ext.h")
+        #include "imgui_tooltip_ext.h"
+    #endif
+#endif
+
+#if !defined(IMGUI_MARKDOWN_EXT_H) && \
+    !defined(IMGEE_DISABLE_EXTENSIONS) && \
+    !defined(CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_CONTRIB_DISABLE_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGUI_DISABLE_EXTENSIONS) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_EXTENSIONS) && \
+    !defined(IMGEE_DISABLE_MARKDOWN) && \
+    !defined(CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_CONTRIB_DISABLE_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_CONTRIB_MARKDOWN) && \
+    !defined(IMGUI_DISABLE_MARKDOWN) && \
+    !defined(IMGWINDOW_DISABLE_CONTRIB_MARKDOWN) && \
+    defined(__has_include)
+    #if __has_include("../extensions/Markdown/imgui_markdown_ext.h")
+        #include "../extensions/Markdown/imgui_markdown_ext.h"
+    #elif __has_include("imgui_markdown_ext.h")
+        #include "imgui_markdown_ext.h"
+    #endif
+#endif
+
 #if !defined(IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER)
-  #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18500
+  #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18400
     #define IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER() do { if (GImGui->CurrentWindow) GImGui->CurrentWindow->DC.LastItemStatusFlags &= ~ImGuiItemStatusFlags_HoveredRect; } while (0)
   #else
     #define IMGUI_CONTRIB_CLEAR_LAST_ITEM_HOVER() do { GImGui->LastItemData.StatusFlags &= ~ImGuiItemStatusFlags_HoveredRect; } while (0)
@@ -92,7 +148,7 @@ namespace Detail {
 
     // Helper for mouse-wheel query with scroll-defeat fallback
     inline float GetKnobMouseWheel(bool consume = true) {
-#if defined(IMGUI_MOUSE_WHEEL_CONTROLS_H) && !defined(CONTRIB_DISABLE_GET_MOUSE_WHEEL)
+#if defined(IMGUI_MOUSE_WHEEL_CONTROLS_H) && !defined(IMGEE_DISABLE_GET_MOUSE_WHEEL) && !defined(CONTRIB_DISABLE_GET_MOUSE_WHEEL)
         // Leverage the high-grade scroll-defeat engine in imgui_mouse_wheel_controls.h
         return WheelSliderDetail::GetMouseWheelEither(consume);
 #else
@@ -248,8 +304,8 @@ namespace Detail {
                     input_interacted = true;
                     wheel_interacted = true;
                     float speed_mult = 1.0f;
-                    if (g.IO.KeyShift) speed_mult = 0.25f; // Fine adjustment
-                    if (g.IO.KeyCtrl)  speed_mult = 4.0f;  // Coarse adjustment
+                    if (g.IO.KeyShift) speed_mult = 0.25f;              // Shift    = fine adjustment
+                    if (g.IO.KeyCtrl || g.IO.KeySuper) speed_mult = 4.0f; // Ctrl/Cmd = coarse adjustment
                     step_delta += wheel * wheel_step * speed_mult;
                 }
             }
@@ -263,8 +319,8 @@ namespace Detail {
                 if (drag_dy != 0.0f) {
                     input_interacted = true;
                     float speed_mult = 1.0f;
-                    if (g.IO.KeyShift) speed_mult = 0.1f; // Shift = fine precision
-                    if (g.IO.KeyCtrl)  speed_mult = 2.0f; // Ctrl  = coarse scrub
+                    if (g.IO.KeyShift) speed_mult = 0.1f;               // Shift    = fine precision
+                    if (g.IO.KeyCtrl || g.IO.KeySuper) speed_mult = 2.0f; // Ctrl/Cmd = coarse scrub
                     float drag_sens = (v_max - v_min) / 120.0f;
                     step_delta += drag_dy * drag_sens * speed_mult;
                 }
@@ -400,13 +456,24 @@ namespace Detail {
         }
 
         // 3. Detente Station Markings (OFF Notch & Graduation Ticks)
+        auto stroke_knob_line = [&](const ImVec2& p1, const ImVec2& p2, ImU32 col, float thickness) {
+            draw_list->PathClear();
+            draw_list->PathLineTo(p1);
+            draw_list->PathLineTo(p2);
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19280)
+            draw_list->PathStroke(col, thickness, 0);
+#else
+            draw_list->PathStroke(col, 0, thickness);
+#endif
+        };
+
         if (has_off_detente) {
             ImVec2 off_p1(center.x + std::cos(kOffAngle) * (track_radius - track_thickness * 0.5f),
                           center.y + std::sin(kOffAngle) * (track_radius - track_thickness * 0.5f));
             ImVec2 off_p2(center.x + std::cos(kOffAngle) * (track_radius + track_thickness * 0.5f + 1.5f),
                           center.y + std::sin(kOffAngle) * (track_radius + track_thickness * 0.5f + 1.5f));
             ImU32 off_tick_col = is_in_off_detente ? IM_COL32(230, 126, 34, 255) : GetColorU32(ImGuiCol_TextDisabled);
-            draw_list->AddLine(off_p1, off_p2, off_tick_col, 1.5f);
+            stroke_knob_line(off_p1, off_p2, off_tick_col, 1.5f);
         }
 
         if (flags & ImGuiKnobFlags_ShowTicks) {
@@ -417,7 +484,7 @@ namespace Detail {
                           center.y + std::sin(tick_angle) * (track_radius + track_thickness * 0.5f + 1.0f));
                 ImVec2 t2(center.x + std::cos(tick_angle) * (track_radius + track_thickness * 0.5f + 3.5f),
                           center.y + std::sin(tick_angle) * (track_radius + track_thickness * 0.5f + 3.5f));
-                draw_list->AddLine(t1, t2, GetColorU32(ImGuiCol_Border), 1.0f);
+                stroke_knob_line(t1, t2, GetColorU32(ImGuiCol_Border), 1.0f);
             }
         }
 
@@ -445,7 +512,7 @@ namespace Detail {
         } else if (held) {
             needle_col = GetColorU32(ImGuiCol_SliderGrabActive);
         }
-        draw_list->AddLine(np1, np2, needle_col, ImMax(1.5f, radius * 0.12f));
+        stroke_knob_line(np1, np2, needle_col, ImMax(1.5f, radius * 0.12f));
 
         draw_list->AddCircleFilled(center, ImMax(1.5f, hub_radius * 0.20f), needle_col, 16);
 
@@ -555,7 +622,7 @@ namespace Detail {
     }
 
     // -------------------------------------------------------------------------
-    // 3. Composite Rotary Knob with 1-Click Vector Reset (↺)
+    // 3. Composite Rotary Knob with 1-Click Vector Reset & Undo (↺/↻)
     // -------------------------------------------------------------------------
     inline IMGUI_API bool KnobWithReset(const char* label,
                                         float* p_value,
@@ -566,8 +633,11 @@ namespace Detail {
                                         float radius = 0.0f,
                                         float wheel_step = 0.0f,
                                         const char* reset_tooltip = nullptr,
-                                        ImGuiKnobFlags flags = ImGuiKnobFlags_None)
+                                        ImGuiKnobFlags flags = ImGuiKnobFlags_None,
+                                        float* v_last = nullptr)
     {
+        (void)reset_tooltip;
+        (void)v_last;
         ImGuiWindow* window = GetCurrentWindow();
         ImGuiContext& g = *GImGui;
         ImGuiID group_id = window->GetID(label);
@@ -603,46 +673,71 @@ namespace Detail {
         }
 
         bool reset_hovered = false;
-#if defined(IMGUI_MOUSE_WHEEL_CONTROLS_H) && !defined(CONTRIB_DISABLE_RESET_BUTTON)
+#if defined(IMGUI_MOUSE_WHEEL_CONTROLS_H) && !defined(IMGEE_DISABLE_RESET_BUTTON) && !defined(CONTRIB_DISABLE_RESET_BUTTON)
+        const float kEps = 0.0001f;
+        ImGuiID undo_id = GetID("##reset_undo");
+        if (changed && std::abs(*p_value - v_default) <= kEps) {
+            WheelSliderDetail::ClearFloatUndo(undo_id, v_default, v_last);
+        }
+
         SameLine(0.0f, GetStyle().ItemInnerSpacing.x);
         float btn_size = GetFrameHeight();
         if (knob_diameter > btn_size) {
             SetCursorPosY(start_local_y + (knob_diameter - btn_size) * 0.5f);
         }
-        bool is_modified = std::abs(*p_value - v_default) > 0.0001f;
+        bool is_modified = std::abs(*p_value - v_default) > kEps;
+        float restore_val = v_default;
+        bool can_restore = !is_modified && WheelSliderDetail::ResolveFloatUndo(undo_id, *p_value, v_default, kEps, v_last, &restore_val);
+
         char reset_id[64];
         ImFormatString(reset_id, sizeof(reset_id), "##reset_%s", label);
-        if (ResetButton(reset_id, is_modified)) {
-            *p_value = v_default;
-            changed = true;
+        if (ResetButton(reset_id, is_modified, 0.0f, false, nullptr, can_restore)) {
+            if (is_modified) {
+                WheelSliderDetail::RecordFloatReset(undo_id, *p_value, v_last);
+                *p_value = v_default;
+                changed = true;
+            } else if (can_restore) {
+                float lower = (std::min)(v_min, v_max);
+                float upper = (std::max)(v_min, v_max);
+                *p_value = (lower < upper) ? WheelSliderDetail::Clamp(restore_val, lower, upper) : lower;
+                changed = true;
+            }
         }
         reset_hovered = IsItemHovered();
 
-        char default_buf[160];
-        if (reset_tooltip && reset_tooltip[0] != '\0') {
-            ImFormatString(default_buf, sizeof(default_buf), "%s", reset_tooltip);
-        } else {
-            char val_str[64];
-            float display_def = v_default;
-            if (v_max <= 1.0f && v_min >= 0.0f && std::strstr(format, "%%") != nullptr) {
-                display_def *= 100.0f;
-            }
-            ImFormatString(val_str, sizeof(val_str), format, display_def);
-            if (is_modified) {
-                ImFormatString(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
+        const bool scale_pct_disp = (v_max <= 1.0f && v_min >= 0.0f && std::strstr(format, "%%") != nullptr);
+        char default_buf[256];
+        char val_str[64];
+        float display_def = scale_pct_disp ? (v_default * 100.0f) : v_default;
+        ImFormatString(val_str, sizeof(val_str), format, display_def);
+        if (is_modified) {
+            if (reset_tooltip && reset_tooltip[0] != '\0') {
+                ImFormatString(default_buf, sizeof(default_buf), "%s", reset_tooltip);
             } else {
-                ImFormatString(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
+                ImFormatString(default_buf, sizeof(default_buf), "Click to revert to default (%s).", val_str);
             }
+        } else if (can_restore) {
+            char prev_str[64];
+            float display_prev = scale_pct_disp ? (restore_val * 100.0f) : restore_val;
+            ImFormatString(prev_str, sizeof(prev_str), format, display_prev);
+            ImFormatString(default_buf, sizeof(default_buf), "At default (%s). Click to restore previous (%s).", val_str, prev_str);
+        } else {
+            ImFormatString(default_buf, sizeof(default_buf), "Already at default (%s).", val_str);
         }
 
 #if defined(IMGUI_MARKDOWN_EXT_H) && defined(IMGUI_TOOLTIP_EXT_H)
-        TimedTooltip::TextMD("%s", default_buf);
-#elif defined(IMGUI_TOOLTIP_EXT_H)
-        TimedTooltip::Text("%s", default_buf);
-#else
-        if (reset_hovered) {
-            SetTooltip("%s", default_buf);
+        {
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(!(is_modified && reset_tooltip && reset_tooltip[0] != '\0'));
+            TimedTooltip::TextMD("%s", default_buf);
         }
+#elif defined(IMGUI_TOOLTIP_EXT_H)
+        {
+            TimedTooltip::Detail::ScopedDefaultTooltip default_scope(!(is_modified && reset_tooltip && reset_tooltip[0] != '\0'));
+            TimedTooltip::Text("%s", default_buf);
+        }
+#else
+        // Strict silent fallback when TimedTooltip is disabled (UX Manifesto Tenet VI)
+        (void)reset_hovered;
 #endif
 #endif
 
@@ -664,7 +759,7 @@ namespace Detail {
 
         PopID();
         EndGroup();
-#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18500
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM < 18400
         if (g.CurrentWindow)
             g.CurrentWindow->DC.LastItemId = group_id;
 #else

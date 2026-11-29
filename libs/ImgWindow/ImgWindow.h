@@ -37,8 +37,8 @@
 
 // Version format: MmmPP (Major, 2-digit Minor, 2-digit Patch)
 // e.g., v2.0.0 becomes 20000. v1.12.3 becomes 11203.
-#define IMGWINDOW_VERSION       "2.4.1"
-#define IMGWINDOW_VERSION_NUM   20401
+#define IMGWINDOW_VERSION       "2.5.1"
+#define IMGWINDOW_VERSION_NUM   20501
 
 #include "SystemGL.h"
 
@@ -119,6 +119,11 @@ struct WindowGeometry {
     static WindowGeometry FromTopLeft(int x, int y, int width, int height) {
         return WindowGeometry(x, y, x + width, y - height);
     }
+
+    // 3b. Top-left offset (offsetX, offsetY) relative to the Main Monitor's usable top-left corner
+    static WindowGeometry FromMainMonitorTopLeft(
+        int offsetX, int offsetY, int width, int height,
+        XPLMWindowDecoration decoration = xplm_WindowDecorationRoundRectangle);
 
     // 4. Auto-centered on main monitor
     static WindowGeometry Centered(int width, int height, XPLMWindowDecoration decoration = xplm_WindowDecorationRoundRectangle);
@@ -318,6 +323,17 @@ public:
      *  In windowed desktop mode, in-sim top menu bar conflicts do not exist. */
     static bool IsSimulatorFullScreen();
 
+    /** Queries the global boxel bounds of X-Plane's Main Monitor (the primary monitor containing
+     *  global boxel origin (0, 0) and the simulator menu bar) via XPLMGetAllMonitorBoundsGlobal.
+     *  Falls back to XPLMGetScreenBoundsGlobal when running in desktop windowed mode. */
+    static void GetMainMonitorBoundsGlobal(int* outLeft, int* outTop, int* outRight, int* outBottom);
+
+    /** Controls whether WindowGeometry::Centered, Sanitize, and ClampGeometryToScreen treat all
+     *  monitors as a single combined virtual desktop (true) or target individual monitors with
+     *  default placement on the Main Monitor (false, default). */
+    static void SetSpanMonitorsForCentering(bool enable) { sSpanMonitorsForCentering = enable; }
+    static bool GetSpanMonitorsForCentering() { return sSpanMonitorsForCentering; }
+
     /** Gets the decoration style specified at creation */
     XPLMWindowDecoration GetWindowDecoration() const { return mDecoration; }
 
@@ -481,6 +497,23 @@ public:
     bool GetExplicitKeyboardFocus() const { return bExplicitKeyboardFocus; }
     void SetCaptureKeyboardOnMouseFocus(bool enable) { bCaptureKeyboardOnMouseFocus = enable; }
     bool GetCaptureKeyboardOnMouseFocus() const { return bCaptureKeyboardOnMouseFocus; }
+
+    /** Controls whether ImGui hover coordinates remain active while X-Plane itself is unfocused
+     *  in the background (default: false). Even when enabled, software cursor rendering
+     *  (io.MouseDrawCursor) remains suppressed while X-Plane is unfocused so the foreground OS
+     *  cursor and ImGui cursor are never drawn simultaneously. */
+    void SetAllowBackgroundHover(bool enable) { bAllowBackgroundHover = enable; }
+    bool GetAllowBackgroundHover() const { return bAllowBackgroundHover; }
+
+    /** Queries the live physical modifier key state as an XPLMKeyFlags bitfield
+     *  (xplm_ShiftFlag, xplm_OptionAltFlag, xplm_ControlFlag, and CapsLock bit 0x20).
+     *  Uses XPLMGetModifierKeys() natively via runtime symbol lookup on X-Plane 12.4.4+
+     *  (macOS, Windows, and Linux), transparently falling back to OS hardware queries
+     *  on macOS (CGEventSourceFlagsState) and Windows (GetKeyState) for older X-Plane builds.
+     *  As in the X-Plane SDK, macOS Command is folded into xplm_ControlFlag.
+     *  @param outIsLive Optional; set to true if live hardware state was queried, false if
+     *                   unavailable on the current platform/simulator (e.g. pre-12.4.4 Linux). */
+    static XPLMKeyFlags GetModifierKeys(bool* outIsLive = nullptr);
 
     // -----------------------------------------------------------------------
     // DEPRECATED ALIASES (Retained for API backwards compatibility for now)
@@ -762,6 +795,9 @@ private:
     /** Estimated native system title bar height in boxels */
     static int sSystemTitleBarHeight;
 
+    /** Whether centering and clamping span all monitors as a combined virtual desktop */
+    static bool sSpanMonitorsForCentering;
+
     /** Window drag area in ImGui coordinates (0,0 is top/left corner) */
     int dragLeft    = -1;
     int dragTop     = -1;
@@ -780,6 +816,7 @@ private:
 protected:
     bool bExplicitKeyboardFocus = false;
     bool bCaptureKeyboardOnMouseFocus = false;
+    bool bAllowBackgroundHover = false;
     bool bHasMouseFocus = false;
     float mCustomExtensionScale = 0.0f;
 
