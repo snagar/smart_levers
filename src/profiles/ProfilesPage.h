@@ -34,6 +34,8 @@ private:
     void BeginName_cai(NameMode mode);
     // Does what the name field was opened for.
     void ApplyName_cai();
+    // Profile `index` becomes the profile in use on this aircraft (no editing).
+    bool Activate_cai(int index);
     // Update mode on profile `index`: it becomes the profile in use on this aircraft.
     void StartUpdate_cai(int index);
     // Exit update: at once, or after Save / Discard when there are changes.

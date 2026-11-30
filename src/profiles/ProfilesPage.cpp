@@ -70,9 +70,9 @@ void ProfilesPage::ui_list_cai()
     fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("A profile is a named lever setup. Any aircraft can use it.\n\n"
-                           "Pick one to see it on the right, then press Update: it becomes the profile in use on this "
-                           "aircraft and the other steps (Levers, Mappings, Check live) open for it. Exit update when "
-                           "you are done; the profile keeps running.\n\n"
+                           "Pick one to see it on the right. Activate (or a double-click) makes it the profile in use on "
+                           "this aircraft; Release stops using it (the levers go back to X-Plane). Update also opens the "
+                           "other steps to edit it; Exit update when you are done - the profile keeps running.\n\n"
                            ICON_FA_CHECK_CIRCLE " marks the profile in use. The aircraft it was used in are only noted, "
                            "as information. The profiles are .json files in the plugin's profiles folder.");
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -92,9 +92,12 @@ void ProfilesPage::ui_list_cai()
         fonts::PopRole_cai();
         const float rowH = pad + nameH + ImGui::GetTextLineHeight() + pad;
         const ImVec2 start = ImGui::GetCursorPos();
-        if (ImGui::Selectable("##pick", i == mPicked, ImGuiSelectableFlags_AllowOverlap, ImVec2(0.0f, rowH))) {
+        if (ImGui::Selectable("##pick", i == mPicked, ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
+                              ImVec2(0.0f, rowH))) {
             mPicked = i;
             mConfirmDelete = false;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !mCtx.updating && !active)
+                Activate_cai(i);                            // a shortcut for Activate
         }
         const bool hovered = ImGui::IsItemHovered();
         // The mark, centred on the name line.
@@ -223,12 +226,31 @@ void ProfilesPage::ui_details_cai()
         ui::ui_color_button_cai(fmt::format("Exit update on \"{}\" first", updated->name).c_str(), ImVec2(full, 0),
                                 ui::theme::kButton, false);
     } else {
-        const bool canUpdate = !aircraft.acf.empty();
-        if (ui::ui_color_button_cai(ICON_FA_PEN " Update", ImVec2(full, 0), ui::theme::kSaved, canUpdate))
+        // Not updating: Activate (or Release, when it is in use) beside Update.
+        const bool hasAircraft = !aircraft.acf.empty();
+        const float half = (full - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        if (active) {
+            if (ui::ui_color_button_cai(ICON_FA_STOP " Release", ImVec2(half, 0), ui::theme::kButton)) {
+                const std::string name = p.name;
+                mCtx.profiles.Release_cai();
+                mCtx.Say_cai(fmt::format("\"{}\" released: no profile in use, the levers are X-Plane's", name));
+                return;
+            }
+            ImGui::TimedTooltip::Text("%s", "No profile drives the levers any more: everything goes back to X-Plane. Activate "
+                                            "a profile to use one again.");
+        } else {
+            if (ui::ui_color_button_cai(ICON_FA_PLAY " Activate", ImVec2(half, 0), ui::theme::kSaved, hasAircraft))
+                Activate_cai(mPicked);
+            ImGui::TimedTooltip::Text("%s", hasAircraft ? "Make this the profile in use on this aircraft, without editing it "
+                                                          "(double-click it in the list does the same)."
+                                                        : "Load an aircraft first.");
+        }
+        ImGui::SameLine();
+        if (ui::ui_color_button_cai(ICON_FA_PEN " Update", ImVec2(half, 0), ui::theme::kSaved, hasAircraft))
             StartUpdate_cai(mPicked);
-        ImGui::TimedTooltip::Text("%s", canUpdate ? "Make this the profile in use on this aircraft and open Levers, Mappings "
-                                                    "and Check live for it."
-                                                  : "Load an aircraft first.");
+        ImGui::TimedTooltip::Text("%s", hasAircraft ? "Make this the profile in use on this aircraft and open Levers, Mappings, "
+                                                      "Check live and Events to edit it."
+                                                    : "Load an aircraft first.");
     }
     // Where it is used.
     ImGui::TextDisabled("This aircraft:");
@@ -291,6 +313,21 @@ void ProfilesPage::ui_details_cai()
         edit->SetAllMappings_cai(false);
         mCtx.profiles.MarkChanged_cai();
     }
+}
+
+// Profile `index` becomes the profile in use on this aircraft (no editing).
+bool ProfilesPage::Activate_cai(int index)
+{
+    std::string error;
+    const std::string name = mCtx.profiles.All_cai()[static_cast<std::size_t>(index)].name;
+    if (!mCtx.profiles.Use_cai(index, Utils::Today_cai(), error)) {
+        mCtx.Say_cai(error, true);
+        return false;
+    }
+    mPicked = mCtx.profiles.ActiveIndex_cai();
+    LOG_INFO("profile \"{}\" activated", name);
+    mCtx.Say_cai(fmt::format("\"{}\" in use on {}", name, mCtx.profiles.Aircraft_cai().name));
+    return true;
 }
 
 // Update mode on profile `index`: it becomes the profile in use on this aircraft.

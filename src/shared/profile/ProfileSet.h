@@ -51,6 +51,8 @@ public:
     bool Rename_cai(int index, const std::string& name, std::string& error);
     // Deletes profile `index` and its file.
     bool Delete_cai(int index, std::string& error);
+    // No profile in use any more (the levers go back to X-Plane); remembered for the next start.
+    void Release_cai();
     // True when another profile has `name` (any case).
     bool NameTaken_cai(const std::string& name, int except = -1) const;
 

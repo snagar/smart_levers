@@ -6,6 +6,19 @@ also fire **X-Plane commands** at a point of their travel (events), for example 
 
 Version 0.1 (beta). X-Plane 12, Windows, macOS and Linux. 2D and VR.
 
+> **Smart Levers is free.** If it makes your flying better, a donation for the work is much appreciated:
+> [PayPal](https://www.paypal.com/donate/?hosted_button_id=7PLEBGEGTQUXY) or
+> [Ko-fi](https://ko-fi.com/snagardev). There is also a **Donate** button in the plugin (Profile page and About).
+
+### Quick start: one hardware lever for all the throttles
+
+1. Un-bind the lever's axis in X-Plane's joystick settings (section 1).
+2. **Profile:** + New, give it a name. It opens in update mode.
+3. **Levers:** move the lever, type a name, press + Add.
+4. **Mappings:** Throttle on, click every engine badge, Save profile.
+
+That's all: the throttles follow your lever. Check live and Events are optional.
+
 ---
 
 ## 1. Before you start: un-bind the axes in X-Plane
@@ -42,6 +55,11 @@ The top row shows the five steps. Work through them from left to right:
 
 **Profile > Levers > Mappings > Check live > Events**
 
+> **Only the first three steps are needed.** Profile, Levers and Mappings are all it takes to drive the
+> engines from your levers, for example four throttles from one hardware lever. **Check live** and
+> **Events** are **optional**: Check live only shows what is happening, and Events adds commands at points
+> of a lever's travel. Skip them if you don't need them.
+
 - A **✓** marks a step that is done; an **orange outline** marks the next one to do.
 - Only **Profile** is open until you press **Update** on a profile (see below). Then the other steps open.
 
@@ -58,9 +76,20 @@ Every **(?)** opens a short help text. Click it again to close it.
 A **profile** is a named lever setup, for example "Concorde 2 levers". Any aircraft can use any profile:
 the aircraft a profile was used in are only noted, as information.
 
+![The Profile page](images/profile.png)
+
 - **+ New** makes an empty profile. It opens in update mode straight away.
 - **Duplicate** copies the picked profile with all its levers, mappings and events.
 - **✎ (pen)** renames the picked profile. **🗑** deletes it (click twice).
+
+### Activate and Release
+
+- **▶ Activate** (or a **double-click** on the profile in the list) makes the picked profile the one **in use**
+  on this aircraft, without editing it. The **✓** moves to it, and the status line reads **Running: "name"**.
+- **⏹ Release** (shown for the profile in use) stops using it: every lever goes back to X-Plane, and no
+  profile is in use until you activate one again - also after a restart.
+
+**Pause** is different: it is a short "hands off", and the profile stays in use.
 
 ### Update mode
 
@@ -91,6 +120,8 @@ Add every physical lever you will use.
 
 Repeat for each lever, then press **Done: continue to mapping**.
 
+![The Levers page](images/levers.png)
+
 ### Changing a lever
 
 Click a lever in the list on the left: the page is now in **update** state for that lever. Everything on
@@ -110,6 +141,8 @@ again, or **Exit update**, to go back to adding new levers.
 ## 6. Step 3 - Mappings
 
 Decide what each lever drives.
+
+![The Mappings page](images/mappings.png)
 
 1. Pick a lever on the left.
 2. Under **Drives**, choose its type: **Throttle**, **Prop** or **Mixture** (one type per lever). Switch it on.
@@ -131,7 +164,10 @@ If two levers drive the same engine, an orange line says so (the last lever wins
 
 ---
 
-## 7. Step 4 - Check live
+## 7. Step 4 - Check live (optional)
+
+This step changes nothing: your levers already work once you save the mappings (step 3). Use it to check
+that the cockpit follows, or to find out why a lever doesn't.
 
 Move each lever: its engines should follow on screen and in the cockpit.
 
@@ -148,7 +184,10 @@ Hover a bar to see which lever drives it. If nothing is written, the left side s
 
 ---
 
-## 8. Step 5 - Events
+## 8. Step 5 - Events (optional)
+
+You don't need events to fly with Smart Levers. They are an extra, for commands that belong to a point of
+a lever's travel, such as thrust reversers at idle.
 
 An event runs an **X-Plane command** when a lever reaches a point of its travel. Up to **6 events per lever**.
 
@@ -162,6 +201,8 @@ The bar shows the lever's travel: **back 0 %** on the left, **100 % forward** on
 Each event has a numbered, coloured badge above its position. The number and colour stay with the event.
 
 ### The event's settings
+
+![The Events page](images/events.png)
 
 - **Position and optional zone**
   - **Centre %** - where the event is, with **−** / **+** (hold to repeat), or **⌖ Set to lever**.
@@ -233,8 +274,18 @@ and lets go of every held command. **Resume** takes them again. Pause is remembe
 
 ---
 
-## 12. Support
+## 12. About
 
-If you find Smart Levers useful, you can support it with the **Donate** button on the Profile page.
+**About** (Profile page) shows the version, the plugin's log level (Normal / Detailed), the text size, the
+profiles folder (with **Copy the path**), the credits and the libraries used.
+
+![The About window](images/about.png)
+
+## 13. Free - and thank you
+
+Smart Levers is **free**. It took a lot of design, coding and testing, so if you enjoy it, a donation is
+much appreciated and helps keep it going:
+[PayPal](https://www.paypal.com/donate/?hosted_button_id=7PLEBGEGTQUXY) or
+[Ko-fi](https://ko-fi.com/snagardev) - or the **Donate** button in the plugin.
 
 Designed by Snagar.Dev - coded by Claude.Ai.

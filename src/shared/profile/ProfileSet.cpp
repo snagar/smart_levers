@@ -127,6 +127,18 @@ bool ProfileSet::Delete_cai(int index, std::string& error)
     return true;
 }
 
+// No profile in use any more.
+void ProfileSet::Release_cai()
+{
+    if (mActive < 0)
+        return;
+    LOG_INFO("profile \"{}\" released: no profile in use", mProfiles[static_cast<std::size_t>(mActive)].name);
+    mActive = -1;
+    mChanged = false;
+    mConfirmed = false;
+    SaveSettings_cai();
+}
+
 // True when another profile has `name`.
 bool ProfileSet::NameTaken_cai(const std::string& name, int except) const
 {

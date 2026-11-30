@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.1";     // change before a release
-inline constexpr std::string_view kBuild        = "29";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "30";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
