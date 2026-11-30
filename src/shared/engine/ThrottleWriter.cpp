@@ -65,6 +65,7 @@ void ThrottleWriter::Release_cai(const char* why)
 {
     mProp.Release_cai(why);
     mMixture.Release_cai(why);
+    mEvents.Stop_cai(why);
     if (!mStatus.taking)
         return;
     if (mOverride)
@@ -85,6 +86,7 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
     mStatus.engines = engines;
     mProp.Tick_cai(profile, axes, run, engines);
     mMixture.Tick_cai(profile, axes, run, engines);
+    mEvents.Tick_cai(profile, axes, run);
     const levers::EngineOutputs out =
         profile ? levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines) : levers::EngineOutputs{};
     if (!run || !out.any || !mStatus.available) {

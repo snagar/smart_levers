@@ -14,6 +14,8 @@
 
 #include "fmt/format.h"
 
+#include "shared/events/CommandList.h"
+#include "shared/events/EventLogic.h"
 #include "shared/levers/LeverMath.h"
 #include "shared/log/Log.h"
 #include "shared/profile/ProfileStore.h"
@@ -229,6 +231,66 @@ void Print_cai(const char* line)
 
 } // namespace
 
+// Lever events: entering the zone, the direction, the hysteresis, Repeat and Hold.
+void TestEvents_cai()
+{
+    using namespace sl::events;
+    using sl::profile::Direction;
+    using sl::profile::Event;
+    using sl::profile::FireMode;
+    Event back;                                     // the Concorde's reverse: 0..3 %, moving back
+    back.centre = 0.015f;
+    back.width = 0.015f;
+    back.direction = Direction::Backward;
+    EventState s;
+    Check_cai(!Step_cai(back, s, 0.0f, 0.0).once, "event: a lever that starts inside does not fire");
+    Step_cai(back, s, 0.5f, 0.1);                   // leaves
+    Check_cai(Step_cai(back, s, 0.01f, 0.2).once, "event: entered moving back fires");
+    Check_cai(!Step_cai(back, s, 0.0f, 0.3).once, "event: once only while inside");
+    Check_cai(!Step_cai(back, s, 0.035f, 0.4).once && s.inside, "event: on the edge it has not left (hysteresis)");
+    Step_cai(back, s, 0.2f, 0.5);
+    Check_cai(!s.inside, "event: left past the hysteresis");
+    Event fwd = back;
+    fwd.centre = 0.05f;
+    fwd.width = 0.01f;
+    fwd.direction = Direction::Forward;
+    EventState f;
+    Step_cai(fwd, f, 0.0f, 0.0);
+    Check_cai(Step_cai(fwd, f, 0.05f, 0.1).once, "event: entered moving forward fires");
+    Step_cai(fwd, f, 0.5f, 0.2);
+    Check_cai(!Step_cai(fwd, f, 0.05f, 0.3).once, "event: forward does not fire when entered moving back");
+    Check_cai(ZoneUnreachable_cai([] { Event e; e.centre = 0.0f; e.width = 0.02f; e.direction = Direction::Forward; return e; }()),
+              "event: a forward zone at the bottom end cannot be reached");
+    Event hold = back;
+    hold.mode = FireMode::Hold;
+    EventState h;
+    Step_cai(hold, h, 0.5f, 0.0);
+    Check_cai(Step_cai(hold, h, 0.0f, 0.1).begin, "event hold: begins on entry");
+    Check_cai(Step_cai(hold, h, 0.5f, 0.2).end, "event hold: ends on leaving");
+    Step_cai(hold, h, 0.0f, 0.3);
+    Check_cai(Stop_cai(hold, h).end && !h.seen, "event hold: Stop ends what is held");
+    Event rep = back;
+    rep.mode = FireMode::Repeat;
+    rep.repeatS = 0.5f;
+    EventState r;
+    Step_cai(rep, r, 0.5f, 0.0);
+    Check_cai(Step_cai(rep, r, 0.0f, 1.0).once && !Step_cai(rep, r, 0.0f, 1.2).once && Step_cai(rep, r, 0.0f, 1.6).once,
+              "event repeat: on entry, then every repeatS");
+
+    CommandList list;
+    list.Parse_cai("sim/none/none                         Do nothing.\n"
+                   "sim/engines/thrust_reverse_toggle     Toggle thrust reversers.\r\n"
+                   "sim/engines/thrust_reverse_hold       Hold thrust reverse at max.\n"
+                   "laminar/c172/door                     Open the door.\n"
+                   "\n# not a command\n");
+    Check_cai(list.All_cai().size() == 4 && list.All_cai()[1].description == "Toggle thrust reversers.", "commands: parsed");
+    const CommandNode tree = list.Tree_cai("rev THRUST");
+    Check_cai(tree.children.size() == 1 && tree.children[0].label == "sim" && tree.children[0].children.size() == 1
+                  && tree.children[0].children[0].children.size() == 2,
+              "commands: the filter keeps the matching branch (words in any order, any case)");
+    Check_cai(list.Tree_cai("").children.size() == 2, "commands: no filter, every top folder");
+}
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
@@ -243,6 +305,7 @@ int main(int argc, char** argv)
     TestMath_cai();
     TestProfiles_cai(out / "profiles");
     TestSettings_cai();
+    TestEvents_cai();
 
     sl::log::Shutdown_cai();
     std::filesystem::remove_all(out, ec);

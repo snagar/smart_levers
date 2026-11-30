@@ -32,6 +32,7 @@ PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& se
       mLevers(mCtx),
       mMappings(mCtx),
       mLive(mCtx),
+      mEvents(mCtx),
       mAbout(mCtx)
 {
     ui::InstallClipboard_cai();                     // Linux: Ctrl+C / Ctrl+V reach the system clipboard
@@ -92,6 +93,7 @@ void PluginWindow::buildInterface()
         case Page::Levers:   mLevers.ui_draw_cai();   break;
         case Page::Mappings: mMappings.ui_draw_cai(); break;
         case Page::Live:     mLive.ui_draw_cai();     break;
+        case Page::Events:   mEvents.ui_draw_cai();   break;
     }
     ImGui::EndChild();
     ui_status_cai();
@@ -107,17 +109,18 @@ void PluginWindow::ui_steps_cai()
     const bool leversDone = p && p->AttachedLevers_cai() > 0;
     const bool mappingsDone = p && p->ActiveMappings_cai() > 0 && !mCtx.profiles.Changed_cai();
     const bool liveDone = mCtx.throttles.Status_cai().taking;
+    const bool eventsDone = p && std::any_of(p->events.begin(), p->events.end(), [](const profile::Event& e) { return e.enabled && !e.command.empty(); });
     constexpr const char* kWhy = "Pick a profile and press Update to open this step";
     const ui::Step steps[] = {
         {"Profile", profileDone, true},
         {"Levers", leversDone, mCtx.updating, kWhy},
         {"Mappings", mappingsDone, mCtx.updating, kWhy},
         {"Check live", liveDone, mCtx.updating, kWhy},
-        {"Events", false, false, "A later build"},
+        {"Events", eventsDone, mCtx.updating, kWhy},
     };
     const int current = static_cast<int>(mPage);
     const int clicked = ui::ui_step_strip_cai(steps, 5, current);
-    if (clicked >= 0 && clicked <= 3 && clicked != current)
+    if (clicked >= 0 && clicked <= 4 && clicked != current)
         ShowPage_cai(static_cast<Page>(clicked));
 }
 

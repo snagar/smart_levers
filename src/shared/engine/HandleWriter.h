@@ -1,0 +1,45 @@
+// smart_levers - writes a cockpit handle (prop or mixture) from the levers, every frame
+//
+// X-Plane has no override for the prop lever, and the mixture override bypasses the handle logic, so
+// these are written like a hardware lever would: the handle ratio itself
+// (sim/cockpit2/engine/actuators/prop_ratio or mixture_ratio), only for the engines a lever drives.
+// The other engines are left alone. The axis must not be bound in X-Plane, or X-Plane writes it too.
+// "Held": the value written last frame is read back; when something else moved it, it is counted.
+
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include "XPLMDataAccess.h"
+
+#include "SharedInfo.h"
+#include "shared/engine/WriterStatus.h"
+#include "shared/profile/Profile.h"
+
+namespace sl::engine {
+
+class HandleWriter {
+public:
+    // `kind`: Prop or Mixture; `dataref`: the handle's ratio array.
+    HandleWriter(profile::Kind kind, const char* dataref);
+
+    // Every frame: writes the handles of `kind` from `profile` when `run`.
+    void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int engines);
+    // Stops writing (nothing to give back: there is no override). `why` goes to the log.
+    void Release_cai(const char* why);
+    // What Check live shows.
+    const WriterStatus& Status_cai() const { return mStatus; }
+
+private:
+    profile::Kind                        mKind;
+    const char*                          mName;
+    XPLMDataRef                          mRatio = nullptr;
+    WriterStatus                         mStatus;
+    std::array<float, info::kMaxEngines> mLast{};
+    bool                                 mWroteLast = false;
+    std::array<int, info::kMaxEngines>   mHeldCount{};
+    double                               mWindowStart = 0.0;
+};
+
+} // namespace sl::engine

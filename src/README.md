@@ -15,6 +15,7 @@ folder, and code that several screens use is in `shared/`.
 | `levers/` | Step 2: Levers - add every physical lever (move it), rename, detach, delete |
 | `mappings/` | Step 3: what each lever drives, on which engines |
 | `live/` | Step 4: raw axis -> output per engine |
+| `events/` | Step 5: lever events - zones on a lever's travel that fire X-Plane commands (Once / Repeat / Hold), the command tree |
 | `about/` | The About popup |
 | `shared/profile/` | Profile data, the JSON files, the set in memory (core, no X-Plane) |
 | `shared/levers/` | Lever arithmetic and the axis learner (core, no X-Plane) |

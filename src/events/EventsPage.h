@@ -1,0 +1,63 @@
+// smart_levers - step 5, Events: X-Plane commands fired at a zone of a lever's travel
+//
+// Left: the profile's levers, with the number of events each. Right, for the picked lever: its travel as a bar
+// with every event's zone, a numbered badge above each zone and its centre below, and the live position; the
+// lever's events as an always-open list (number, switch, zone, direction and mode, command, known or not); and
+// the picked event's editor - zone centre +- width (or "Set from lever"), Direction, Mode (Repeat: every N s),
+// the command with Test, and Browse: the command tree from X-Plane's Commands.txt with a filter (inside the
+// panel: no popup, VR safe). Save / Revert at the bottom.
+
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "PageContext.h"
+#include "shared/events/CommandList.h"
+#include "shared/profile/Profile.h"
+
+namespace sl::pages {
+
+class EventsPage {
+public:
+    explicit EventsPage(PageContext& context);
+
+    // Draws the page.
+    void ui_draw_cai();
+
+private:
+    // The levers list.
+    void ui_levers_cai(profile::Profile& p);
+    // The lever's travel: zones, numbered badges, centres, the live position.
+    void ui_zone_bar_cai(const profile::Profile& p, const profile::Lever& lever, const std::vector<int>& events);
+    // The lever's events, one row each.
+    void ui_list_cai(profile::Profile& p, const profile::Lever& lever, const std::vector<int>& events);
+    // The picked event's zone, direction, mode.
+    void ui_editor_cai(profile::Profile& p, profile::Event& event, const profile::Lever& lever);
+    // The command line: the name (the filter while browsing), known or not, Browse, Test.
+    void ui_command_line_cai(profile::Profile& p, profile::Event& event);
+    // The command tree (Browse).
+    void ui_browser_cai(profile::Profile& p, profile::Event& event);
+    // One folder or command of the tree.
+    void ui_tree_node_cai(const events::CommandNode& node, profile::Event& event, bool open, const std::vector<std::string>& words);
+    // Revert / Save.
+    void ui_save_bar_cai(profile::Profile& p);
+    // The events of `leverId` (indices in p.events).
+    static std::vector<int> EventsOf_cai(const profile::Profile& p, const std::string& leverId);
+    // Sets `event`'s command and says so.
+    void UseCommand_cai(profile::Event& event, const std::string& name);
+
+    PageContext&        mCtx;
+    std::string         mLever;               // the lever picked on the left (its id)
+    int                 mPicked = -1;         // the event picked (index in profile.events)
+    bool                mBrowsing = false;    // the command tree is shown
+    char                mCommand[256] = {};   // the command field (the filter while browsing)
+    int                 mCommandFor = -2;     // the event mCommand belongs to
+    bool                mConfirmDelete = false;
+    double              mConfirmUntil = 0.0;
+    events::CommandList mCommands;            // X-Plane's Commands.txt
+    bool                mCommandsTried = false;
+    bool                mCommandsLoaded = false;
+};
+
+} // namespace sl::pages

@@ -14,8 +14,8 @@ namespace sl::engine { class Axes; class ThrottleWriter; }
 
 namespace sl {
 
-// The steps of the work, one page each (Events comes in a later build).
-enum class Page { Profiles, Levers, Mappings, Live };
+// The steps of the work, one page each.
+enum class Page { Profiles, Levers, Mappings, Live, Events };
 
 struct PageContext {
     profile::ProfileSet&    profiles;

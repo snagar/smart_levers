@@ -12,6 +12,7 @@
 #include "PageContext.h"
 #include "about/AboutPopup.h"
 #include "levers/LeversPage.h"
+#include "events/EventsPage.h"
 #include "live/LivePage.h"
 #include "mappings/MappingsPage.h"
 #include "profiles/ProfilesPage.h"
@@ -51,6 +52,7 @@ private:
     pages::LeversPage   mLevers;
     pages::MappingsPage mMappings;
     pages::LivePage     mLive;
+    pages::EventsPage   mEvents;
     pages::AboutPopup   mAbout;
     std::string         mShownMessage;      // the message on the status line, and since when
     double              mMessageSince = 0.0;

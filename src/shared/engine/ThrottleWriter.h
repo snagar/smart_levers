@@ -9,7 +9,8 @@
 //     X-Plane still has bound), so the override does not freeze them.
 // "Held": each frame the values written last frame are read back; when something else (the
 // aircraft's own plugin, an axis still bound) moved them, it is counted - "held N/s" on Check live.
-// The prop and mixture handles are written by two HandleWriters ticked from here.
+// The prop and mixture handles are written by two HandleWriters, and the lever events run by an EventRunner,
+// all ticked and stopped from here.
 // The override is given back when paused, when nothing is mapped, on an aircraft change and when
 // the plugin stops.
 
@@ -22,6 +23,7 @@
 #include "XPLMDataAccess.h"
 
 #include "SharedInfo.h"
+#include "shared/engine/EventRunner.h"
 #include "shared/engine/HandleWriter.h"
 #include "shared/engine/WriterStatus.h"
 #include "shared/profile/Profile.h"
@@ -45,6 +47,8 @@ public:
     const ThrottleStatus& Status_cai() const { return mStatus; }
     // What Check live shows for `kind` (Throttle, Prop, Mixture).
     const WriterStatus& StatusOf_cai(profile::Kind kind) const;
+    // The lever events (ticked and stopped with the levers).
+    EventRunner& Events_cai() { return mEvents; }
 
 private:
     // Finds the datarefs (once).
@@ -64,6 +68,7 @@ private:
     double                               mWindowStart = 0.0;     // the held counts' second
     HandleWriter                         mProp;                  // the prop handles (no override)
     HandleWriter                         mMixture;               // the mixture handles (no override)
+    EventRunner                          mEvents;                // the lever events: commands
 };
 
 } // namespace sl::engine

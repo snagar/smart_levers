@@ -134,7 +134,11 @@ set(SL_CORE_SOURCES
     src/shared/profile/ProfileSet.cpp
     src/shared/profile/ProfileSet.h
     src/shared/levers/LeverMath.cpp
-    src/shared/levers/LeverMath.h)
+    src/shared/levers/LeverMath.h
+    src/shared/events/CommandList.cpp
+    src/shared/events/CommandList.h
+    src/shared/events/EventLogic.cpp
+    src/shared/events/EventLogic.h)
 add_library(sl_core STATIC ${SL_CORE_SOURCES})
 target_include_directories(sl_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(sl_core PUBLIC sl_fmt loguru PRIVATE sl_json)
@@ -273,11 +277,15 @@ add_library(${PROJECT_NAME} MODULE
     src/mappings/MappingsPage.h
     src/live/LivePage.cpp
     src/live/LivePage.h
+    src/events/EventsPage.cpp
+    src/events/EventsPage.h
     src/about/AboutPopup.cpp
     src/about/AboutPopup.h
     # Shared by several screens (the rest of shared/ is in sl_core)
     src/shared/engine/Axes.cpp
     src/shared/engine/Axes.h
+    src/shared/engine/EventRunner.cpp
+    src/shared/engine/EventRunner.h
     src/shared/engine/HandleWriter.cpp
     src/shared/engine/HandleWriter.h
     src/shared/engine/ThrottleWriter.cpp
