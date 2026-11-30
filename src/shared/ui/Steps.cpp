@@ -39,10 +39,15 @@ int ui_step_strip_cai(const Step* steps, int count, int current)
             clicked = i;
         ImGui::EndDisabled();
         const bool hovered = step.enabled && ImGui::IsItemHovered();
+        if (!step.enabled && step.whyOff && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", step.whyOff);
         ImGui::PopID();
         const ImVec2 end(pos.x + size.x, pos.y + size.y);
         const bool isCurrent = i == current;
-        draw->AddRectFilled(pos, end, ImGui::GetColorU32(isCurrent ? theme::kInputBg : theme::kPanelBgDark), 4.0f);
+        // Disabled: light and flat, near the window. Enabled: a darker grey. Current: enabled + the blue outline.
+        const ImVec4 kOffBg = {0.800f, 0.810f, 0.860f, 1.0f}, kOnBg = {0.600f, 0.615f, 0.690f, 1.0f};
+        const ImVec4 kOffText = {0.520f, 0.535f, 0.600f, 1.0f};
+        draw->AddRectFilled(pos, end, ImGui::GetColorU32(step.enabled ? kOnBg : kOffBg), 4.0f);
         if (isCurrent)
             draw->AddRect(pos, end, ImGui::GetColorU32(theme::kButton), 4.0f, 0, 2.0f);
         else if (i == next)
@@ -59,15 +64,19 @@ int ui_step_strip_cai(const Step* steps, int count, int current)
             draw->AddLine(ImVec2(c.x - k, c.y), ImVec2(c.x - k * 0.2f, c.y + k * 0.8f), white, 2.0f);
             draw->AddLine(ImVec2(c.x - k * 0.2f, c.y + k * 0.8f), ImVec2(c.x + k, c.y - k * 0.7f), white, 2.0f);
         } else {
-            draw->AddCircleFilled(c, r, ImGui::GetColorU32(step.enabled ? theme::kTextDim : theme::kButtonOff));
+            if (step.enabled)
+                draw->AddCircleFilled(c, r, ImGui::GetColorU32(theme::kTextDim));
+            else
+                draw->AddCircle(c, r - 0.5f, ImGui::GetColorU32(kOffText), 0, 1.5f);   // hollow: not available
             const std::string number = std::to_string(i + 1);
             ImFont* font = ImGui::GetFont();
             const float fs = ImGui::GetFontSize() * 0.75f;
             const ImVec2 ns = font->CalcTextSizeA(fs, 1000.0f, 0.0f, number.c_str());
-            draw->AddText(font, fs, ImVec2(c.x - ns.x * 0.5f, c.y - ns.y * 0.5f), white, number.c_str());
+            draw->AddText(font, fs, ImVec2(c.x - ns.x * 0.5f, c.y - ns.y * 0.5f), step.enabled ? white : ImGui::GetColorU32(kOffText),
+                          number.c_str());
         }
         draw->AddText(ImVec2(pos.x + pad + badge + 4.0f, pos.y + (h - textSize.y) * 0.5f),
-                      ImGui::GetColorU32(step.enabled ? theme::kText : theme::kTextDim), step.label);
+                      ImGui::GetColorU32(step.enabled ? theme::kText : kOffText), step.label);
     }
     return clicked;
 }

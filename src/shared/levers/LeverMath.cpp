@@ -7,22 +7,21 @@
 
 namespace sl::levers {
 
-// The lever's position: reversed, then the dead zone at both ends.
-float Position_cai(float raw, bool reversed, float deadZone)
+// The lever's position: reversed, then the idle and end dead zones.
+float Position_cai(float raw, bool reversed, float idleZone, float endZone)
 {
     float v = std::clamp(raw, 0.0f, 1.0f);
     if (reversed)
         v = 1.0f - v;
-    const float dz = std::clamp(deadZone, 0.0f, 0.2f);
-    if (dz > 0.0f)
-        v = (v - dz) / (1.0f - 2.0f * dz);
+    const float idle = std::clamp(idleZone, 0.0f, 0.2f), end = std::clamp(endZone, 0.0f, 0.2f);
+    v = (v - idle) / (1.0f - idle - end);
     return std::clamp(v, 0.0f, 1.0f);
 }
 
-// A mapping's output.
-float Output_cai(float position, bool invert)
+// The position of `lever` from the raw axis value.
+float LeverPosition_cai(const profile::Lever& lever, float raw)
 {
-    return invert ? 1.0f - position : position;
+    return Position_cai(raw, lever.reversed, lever.idleZone, lever.endZone);
 }
 
 // The outputs of every enabled `kind` mapping, per engine.
@@ -33,11 +32,11 @@ EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, c
     for (const profile::Lever& lever : profile.levers) {
         if (lever.axis < 0 || lever.axis >= static_cast<int>(axes.size()))
             continue;
-        const float position = Position_cai(axes[static_cast<std::size_t>(lever.axis)], lever.reversed, lever.deadZone);
+        const float position = LeverPosition_cai(lever, axes[static_cast<std::size_t>(lever.axis)]);
         for (const profile::Mapping& mapping : lever.mappings) {
             if (!mapping.enabled || mapping.kind != kind)
                 continue;
-            const float value = Output_cai(position, mapping.invert);
+            const float value = position;
             for (int engine : mapping.engines) {
                 if (engine < 1 || engine > count)
                     continue;

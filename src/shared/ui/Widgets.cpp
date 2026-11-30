@@ -74,7 +74,7 @@ void theme::ApplyBaseStyle_cai()
 // Disabled "(?)" marker; hovering it shows `desc`.
 void ui_help_marker_cai(const char* desc, float textSize)
 {
-    const float size = textSize > 0.0f ? textSize + static_cast<float>(fonts::SizeStep_cai()) : fonts::HelpSize_cai();
+    const float size = textSize > 0.0f ? textSize + fonts::StepAdd_cai() : fonts::HelpSize_cai();
     const float wrap = std::max(ImGui::GetFontSize() * 10.0f,
                                 std::min(ImGui::GetFontSize() * 35.0f,
                                          ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x * 4.0f));
@@ -603,7 +603,7 @@ void ui_bar_cai(float value, float width, const ImVec4& color, float mark, bool 
         draw->AddRectFilled(pos, ImVec2(pos.x + w * v, pos.y + h), ImGui::GetColorU32(color), 2.0f);
     if (mark >= 0.0f) {
         const float x = pos.x + w * std::clamp(mark, 0.0f, 1.0f);
-        draw->AddLine(ImVec2(x, pos.y - 2.0f), ImVec2(x, pos.y + h + 2.0f), ImGui::GetColorU32(theme::kText), 2.0f);
+        draw->AddLine(ImVec2(x, pos.y - 2.0f), ImVec2(x, pos.y + h + 2.0f), ImGui::GetColorU32(theme::kChanged), 2.0f);
     }
     if (percent) {
         // The number in the middle, in two colours split where the fill ends: white over the
@@ -646,6 +646,20 @@ bool ui_square_icon_button_cai(const char* id, const char* icon, float side, boo
     draw->AddText(font, fontSize, ImVec2(pos.x + std::floor((s - ts.x) * 0.5f), pos.y + std::floor((s - ts.y) * 0.5f)),
                   ImGui::GetColorU32(theme::kTextOnColor), icon);
     return pressed && enabled;
+}
+
+// A step's top line: the profile's name in bold, then `text`.
+void ui_profile_line_cai(const std::string& profile, const std::string& text)
+{
+    fonts::PushRole_cai(fonts::Role::Bold);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(profile.c_str());
+    fonts::PopRole_cai();
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("-");
+    ImGui::SameLine();
+    ui_text_ellipsis_cai(text, ImGui::GetContentRegionAvail().x);
 }
 
 } // namespace sl::ui

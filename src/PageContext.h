@@ -28,6 +28,7 @@ struct PageContext {
     std::string             selectedLever;   // the lever id the Mappings page edits
     std::string             message;         // one line for the status bar (an error, "Saved")
     bool                    messageIsError = false;
+    bool                    updating = false;  // the active profile is being updated: the other steps are open
 
     // Shows `text` in the status bar.
     void Say_cai(std::string text, bool error = false)

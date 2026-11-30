@@ -1,13 +1,14 @@
-// smart_levers - step 4, Check live: raw axis -> output per engine, and whether X-Plane follows
+// smart_levers - step 4, Check live: each lever's position, and what is written to each engine
 //
-// Left: each lever's raw value and position, what Smart Levers has taken over, Pause / Resume.
-// Right: one bar per engine with what was written, and a state under it: "follows", "held N/s"
-// (something else moves it back: the aircraft's plugin or an axis still bound in X-Plane), or
-// "X-Plane" (no mapping drives it: its cockpit lever is used).
+// Left: one bar per lever with an axis (its position; the raw hardware as an orange tick), what it drives,
+// and why nothing runs when nothing does. Right: one group per type, in the order of the levers
+// (the types no lever drives last): a bar per engine, 4 to a row and wrapping, with a mark - ok, held N/s (something
+// else moves it back), 2 (two levers), or "-" (no lever: X-Plane keeps it). Pause is on the status line.
 
 #pragma once
 
 #include "PageContext.h"
+#include "shared/profile/Profile.h"
 
 namespace sl::pages {
 
@@ -19,10 +20,12 @@ public:
     void ui_draw_cai();
 
 private:
-    // The levers and the takeover.
+    // The levers: one bar each, and why nothing runs.
     void ui_levers_cai();
-    // The engine bars.
+    // The right side: one group per type, in the levers' order.
     void ui_engines_cai();
+    // One type's group: a bar per engine, 4 to a row; true when one is held.
+    bool ui_group_cai(profile::Kind kind, bool first);
 
     PageContext& mCtx;
 };

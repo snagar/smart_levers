@@ -50,10 +50,10 @@ sl::profile::Profile Concorde_cai()
     Profile p;
     p.name = "Concorde 2 levers";
     Lever& a = p.AddLever_cai("Lever A", 24);
-    a.mappings.push_back(Mapping{true, Kind::Throttle, {1, 2}, false, {}});
-    a.mappings.push_back(Mapping{false, Kind::Reverse, {1, 2, 3, 4}, false, {}});
+    a.mappings.push_back(Mapping{true, Kind::Throttle, {1, 2}, {}});
+    a.mappings.push_back(Mapping{false, Kind::Reverse, {1, 2, 3, 4}, {}});
     Lever& b = p.AddLever_cai("Lever B", 25);
-    Mapping custom{true, Kind::Throttle, {3, 4}, false, {}};
+    Mapping custom{true, Kind::Throttle, {3, 4}, {}};
     custom.target = Target{true, "Concorde/engines/throttle_lever", {2, 3}, 0.0f, 1.0f, true};
     b.mappings.push_back(custom);
     p.events.push_back(Event{true, "L1", 0.02f, 0.01f, Direction::Backward, "sim/engines/thrust_reverse_hold", FireMode::Hold, 0.5f});
@@ -61,30 +61,37 @@ sl::profile::Profile Concorde_cai()
     return p;
 }
 
-// Lever arithmetic: reversed, dead zone, invert, engine groups.
+// Lever arithmetic: reversed, idle and end zones, engine groups.
 void TestMath_cai()
 {
     using namespace sl::levers;
-    Check_cai(Near_cai(Position_cai(0.5f, false, 0.0f), 0.5f), "position: middle");
-    Check_cai(Near_cai(Position_cai(0.2f, true, 0.0f), 0.8f), "position: reversed");
-    Check_cai(Near_cai(Position_cai(0.01f, false, 0.02f), 0.0f), "position: inside the idle dead zone");
-    Check_cai(Near_cai(Position_cai(0.99f, false, 0.02f), 1.0f), "position: inside the full dead zone");
-    Check_cai(Near_cai(Position_cai(0.5f, false, 0.02f), 0.5f), "position: the middle stays the middle");
-    Check_cai(Near_cai(Position_cai(-0.3f, false, 0.0f), 0.0f) && Near_cai(Position_cai(1.4f, false, 0.0f), 1.0f), "position: clamped");
-    Check_cai(Near_cai(Output_cai(0.3f, true), 0.7f), "output: inverted");
+    Check_cai(Near_cai(Position_cai(0.5f, false, 0.0f, 0.0f), 0.5f), "position: middle");
+    Check_cai(Near_cai(Position_cai(0.2f, true, 0.0f, 0.0f), 0.8f), "position: reversed");
+    Check_cai(Near_cai(Position_cai(0.01f, false, 0.02f, 0.02f), 0.0f), "position: inside the idle dead zone");
+    Check_cai(Near_cai(Position_cai(0.99f, false, 0.02f, 0.02f), 1.0f), "position: inside the full dead zone");
+    Check_cai(Near_cai(Position_cai(0.5f, false, 0.02f, 0.02f), 0.5f), "position: the middle stays the middle");
+    Check_cai(Near_cai(Position_cai(-0.3f, false, 0.0f, 0.0f), 0.0f) && Near_cai(Position_cai(1.4f, false, 0.0f, 0.0f), 1.0f), "position: clamped");
+    Check_cai(Near_cai(Position_cai(0.55f, false, 0.1f, 0.0f), 0.5f), "position: idle zone only");
+    Check_cai(Near_cai(Position_cai(0.45f, false, 0.0f, 0.1f), 0.5f), "position: end zone only");
 
     const sl::profile::Profile p = Concorde_cai();
     std::vector<float> axes(30, 0.0f);
     axes[24] = 0.75f;
     axes[25] = 0.25f;
     const EngineOutputs t = Compute_cai(p, sl::profile::Kind::Throttle, axes, 4);
-    const float a = Position_cai(0.75f, false, 0.02f), b = Position_cai(0.25f, false, 0.02f);
+    const float a = Position_cai(0.75f, false, 0.0f, 0.0f), b = Position_cai(0.25f, false, 0.0f, 0.0f);   // new levers: no dead zone
     Check_cai(t.any && t.mapped[0] && t.mapped[1] && t.mapped[2] && t.mapped[3], "throttle: all 4 engines mapped");
     Check_cai(Near_cai(t.value[0], a) && Near_cai(t.value[1], a), "throttle: lever A drives engines 1 and 2");
     Check_cai(Near_cai(t.value[2], b) && Near_cai(t.value[3], b), "throttle: lever B drives engines 3 and 4");
     Check_cai(!t.mapped[4], "throttle: engine 5 not mapped");
     const EngineOutputs r = Compute_cai(p, sl::profile::Kind::Reverse, axes, 4);
     Check_cai(!r.any, "reverse: the switched-off mapping drives nothing");
+    sl::profile::Profile pm = Concorde_cai();
+    pm.levers[1].mappings.front().kind = sl::profile::Kind::Prop;
+    const EngineOutputs pt = Compute_cai(pm, sl::profile::Kind::Throttle, axes, 4);
+    const EngineOutputs pp = Compute_cai(pm, sl::profile::Kind::Prop, axes, 4);
+    Check_cai(pt.mapped[0] && !pt.mapped[2] && pp.mapped[2] && !pp.mapped[0] && Near_cai(pp.value[3], b),
+              "prop: a prop lever drives only its engines' props");
     const EngineOutputs two = Compute_cai(p, sl::profile::Kind::Throttle, axes, 2);
     Check_cai(two.mapped[0] && !two.mapped[2], "throttle: engines past the aircraft's count are left out");
     std::vector<float> few(10, 0.0f);
@@ -147,6 +154,11 @@ void TestProfiles_cai(const std::filesystem::path& folder)
                                    "[ { \"name\": \"X\", \"axis\": 3, \"mappings\": [ { \"kind\": \"throttle\", \"engines\": [3, 1, 1, 40] } ] } ] }";
     Check_cai(ProfileStore::FromJson_cai(handEdited, bad, error), "json: comments accepted (" + error + ")");
     Check_cai(bad.levers.size() == 1 && bad.levers[0].id == "L1" && bad.nextLeverId == 2, "json: a lever without an id gets one");
+    const std::string older = "{ \"format\": 1, \"name\": \"Old\", \"levers\": [ { \"id\": \"L1\", \"name\": \"X\", \"axis\": 3, "
+                              "\"dead_zone\": 0.05, \"mappings\": [ { \"kind\": \"throttle\", \"invert\": true } ] } ] }";
+    Profile old;
+    Check_cai(ProfileStore::FromJson_cai(older, old, error) && old.levers.size() == 1 && Near_cai(old.levers[0].idleZone, 0.05f)
+                  && Near_cai(old.levers[0].endZone, 0.05f), "json: an old dead_zone becomes both zones");
     Check_cai(bad.levers[0].mappings[0].engines == std::vector<int>{1, 3}, "json: engines cleaned (sorted, once, in range)");
 
     std::vector<std::string> problems;

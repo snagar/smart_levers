@@ -278,8 +278,11 @@ add_library(${PROJECT_NAME} MODULE
     # Shared by several screens (the rest of shared/ is in sl_core)
     src/shared/engine/Axes.cpp
     src/shared/engine/Axes.h
+    src/shared/engine/HandleWriter.cpp
+    src/shared/engine/HandleWriter.h
     src/shared/engine/ThrottleWriter.cpp
     src/shared/engine/ThrottleWriter.h
+    src/shared/engine/WriterStatus.h
     src/shared/ui/Fonts.cpp
     src/shared/ui/Fonts.h
     src/shared/ui/Theme.h

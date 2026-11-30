@@ -6,7 +6,6 @@
 //     -> reversed (the hardware reads backwards: 1 - raw)
 //     -> dead zone at both ends (near idle reads 0, near full reads 1)
 //     = the lever's position (0..1)
-//     -> invert (this one output goes the other way: 1 - position)
 //     = the output for the mapping's engines
 
 #pragma once
@@ -20,9 +19,9 @@
 namespace sl::levers {
 
 // The lever's position from the raw axis value.
-float Position_cai(float raw, bool reversed, float deadZone);
-// A mapping's output from the lever's position.
-float Output_cai(float position, bool invert);
+float Position_cai(float raw, bool reversed, float idleZone, float endZone);
+// The position of `lever` from the raw axis value.
+float LeverPosition_cai(const profile::Lever& lever, float raw);
 
 // What one kind of lever (e.g. the throttles) gets, per engine (index 0 = engine 1).
 struct EngineOutputs {

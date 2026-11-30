@@ -87,14 +87,14 @@ std::string ProfileStore::ToJson_cai(const Profile& p)
         lever["axis"] = l.axis;
         lever["device"] = l.device;
         lever["reversed"] = l.reversed;
-        lever["dead_zone"] = l.deadZone;
+        lever["idle_zone"] = l.idleZone;
+        lever["end_zone"] = l.endZone;
         ojson mappings = ojson::array();
         for (const Mapping& m : l.mappings) {
             ojson mapping;
             mapping["enabled"] = m.enabled;
             mapping["kind"] = KindName_cai(m.kind);
             mapping["engines"] = m.engines;
-            mapping["invert"] = m.invert;
             ojson target;
             target["type"] = m.target.custom ? "custom" : "standard";
             if (m.target.custom) {
@@ -164,7 +164,9 @@ bool ProfileStore::FromJson_cai(const std::string& text, Profile& p, std::string
         l.axis = Get_cai<int>(lj, "axis", -1);
         l.device = Get_cai<std::string>(lj, "device", "");
         l.reversed = Get_cai<bool>(lj, "reversed", false);
-        l.deadZone = std::clamp(Get_cai<float>(lj, "dead_zone", info::kDefaultDeadZone), 0.0f, 0.2f);
+        const float oldZone = Get_cai<float>(lj, "dead_zone", info::kDefaultDeadZone);   // before 0.1.13: one for both ends
+        l.idleZone = std::clamp(Get_cai<float>(lj, "idle_zone", oldZone), 0.0f, 0.2f);
+        l.endZone = std::clamp(Get_cai<float>(lj, "end_zone", oldZone), 0.0f, 0.2f);
         int number = 0;
         if (l.id.size() > 1 && l.id[0] == 'L' && Utils::ParseInt_cai(std::string_view(l.id).substr(1), number))
             highest = std::max(highest, number);
@@ -176,7 +178,7 @@ bool ProfileStore::FromJson_cai(const std::string& text, Profile& p, std::string
             if (!KindFromName_cai(Get_cai<std::string>(mj, "kind", "throttle"), m.kind))
                 continue;                                    // a kind from a newer version: skipped
             m.engines = CleanEngines_cai(Get_cai<std::vector<int>>(mj, "engines", {}));
-            m.invert = Get_cai<bool>(mj, "invert", false);
+            // "invert" (before 0.1.13) is ignored: Reversed on the lever does it
             const json tj = Get_cai<json>(mj, "target", json::object());
             m.target.custom = Get_cai<std::string>(tj, "type", "standard") == "custom";
             m.target.dataref = Get_cai<std::string>(tj, "dataref", "");

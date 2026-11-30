@@ -1,9 +1,9 @@
-// smart_levers - step 1, Profiles: the named lever setups, and the one in use
+// smart_levers - step 1, Profiles: the named lever setups, and the one being updated
 //
-// Left: the list (it scrolls), the name field for New / Duplicate / Rename, the buttons, and a
-// bar with Donate and About that stays in view however many profiles there are.
-// Right: the profile picked in the list - the aircraft it was used in, its mappings with an
-// on / off switch each (All on / All off), and "Activate profile on this aircraft".
+// Left: the list (it scrolls), the name field, [+ New] [Duplicate], and a bar with Donate and About that
+// stays in view. Right: the picked profile - its name with Rename / Delete, Update (it becomes the profile in
+// use and the other steps open) or Exit update (Save / Discard first when changed; the profile keeps running),
+// the aircraft it was used in, and its mappings with a switch each while it is being updated.
 
 #pragma once
 
@@ -26,14 +26,22 @@ public:
 private:
     enum class NameMode { None, New, Duplicate, Rename };
 
-    // The list, the name field, the buttons and the Donate / About bar.
+    // The list, the name field, New / Duplicate and the Donate / About bar.
     void ui_list_cai();
-    // The picked profile.
+    // The picked profile: name, Rename / Delete, Update or Exit update, what it holds.
     void ui_details_cai();
     // Starts typing a name for `mode`.
     void BeginName_cai(NameMode mode);
     // Does what the name field was opened for.
     void ApplyName_cai();
+    // Update mode on profile `index`: it becomes the profile in use on this aircraft.
+    void StartUpdate_cai(int index);
+    // Exit update: at once, or after Save / Discard when there are changes.
+    void RequestExit_cai();
+    // Leaves update mode (the profile keeps running).
+    void FinishExit_cai();
+    // The "Unsaved changes" popup.
+    void ui_exit_popup_cai();
 
     PageContext&          mCtx;
     std::function<void()> mOpenAbout;
@@ -42,6 +50,8 @@ private:
     char                  mName[96] = {};
     bool                  mFocusName = false;
     bool                  mConfirmDelete = false;
+    double                mConfirmUntil = 0.0;   // "Sure?" goes back to the delete icon after this time
+    bool                  mOpenExit = false;     // open the "Unsaved changes" popup on this frame
 };
 
 } // namespace sl::pages

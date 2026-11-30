@@ -15,7 +15,7 @@
 namespace sl::ui {
 
 // Disabled "(?)" marker; hovering it shows `desc`, wrapped inside the window.
-// `textSize` 0 = the help size (14 px, +1 per size step). A size given is also raised per step.
+// `textSize` 0 = the help size (14 px, +2 per size step). A size given is also raised per step.
 void ui_help_marker_cai(const char* desc, float textSize = 0.0f);
 // `px` pixels at the 13 px base font, scaled to the font in use (the window's size step).
 float Px_cai(float px);
@@ -59,6 +59,8 @@ ImVec4 ui_pulse_color_cai(const ImVec4& color, float strength = 0.45f);
 
 // One line of text no wider than `maxWidth`, shortened in the middle when needed.
 void ui_text_ellipsis_cai(const std::string& text, float maxWidth, const ImVec4* color = nullptr);
+// A step's top line: the profile's name in bold, then `text` (cut with "..." to the width left).
+void ui_profile_line_cai(const std::string& profile, const std::string& text);
 
 // `text` shortened in the middle ("Cessna_172SP_G1...n_v2.acf") to fit `maxWidth`.
 std::string EllipsisMiddle_cai(const std::string& text, float maxWidth);

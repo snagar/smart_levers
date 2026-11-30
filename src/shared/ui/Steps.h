@@ -12,6 +12,7 @@ struct Step {
     const char* label;
     bool        done = false;
     bool        enabled = true;
+    const char* whyOff = nullptr;   // a tooltip on the dimmed step: why it is not available
 };
 
 // Draws `count` steps on one line; returns the index clicked, -1 = none.

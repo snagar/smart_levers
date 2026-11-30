@@ -18,6 +18,19 @@ constexpr float kHeldTolerance = 2e-3f;   // further off than this from what we 
 
 } // namespace
 
+// Makes the prop and mixture writers.
+ThrottleWriter::ThrottleWriter()
+    : mProp(profile::Kind::Prop, "sim/cockpit2/engine/actuators/prop_ratio"),
+      mMixture(profile::Kind::Mixture, "sim/cockpit2/engine/actuators/mixture_ratio")
+{
+}
+
+// What Check live shows for `kind`.
+const WriterStatus& ThrottleWriter::StatusOf_cai(profile::Kind kind) const
+{
+    return kind == profile::Kind::Prop ? mProp.Status_cai() : kind == profile::Kind::Mixture ? mMixture.Status_cai() : mStatus;
+}
+
 ThrottleWriter::~ThrottleWriter()
 {
     Release_cai("the writer was removed");
@@ -50,6 +63,8 @@ int ThrottleWriter::Engines_cai()
 // Gives the throttles back.
 void ThrottleWriter::Release_cai(const char* why)
 {
+    mProp.Release_cai(why);
+    mMixture.Release_cai(why);
     if (!mStatus.taking)
         return;
     if (mOverride)
@@ -68,10 +83,21 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
     Find_cai();
     const int engines = Engines_cai();
     mStatus.engines = engines;
+    mProp.Tick_cai(profile, axes, run, engines);
+    mMixture.Tick_cai(profile, axes, run, engines);
     const levers::EngineOutputs out =
         profile ? levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines) : levers::EngineOutputs{};
     if (!run || !out.any || !mStatus.available) {
-        Release_cai(!run ? "paused or not confirmed" : !out.any ? "no throttle mapping on" : "datarefs missing");
+        const char* why = !run ? "paused or not confirmed" : !out.any ? "no throttle mapping on" : "datarefs missing";
+        if (mStatus.taking) {                              // the throttles only: the handles decide for themselves
+            XPLMSetDatai(mOverride, mOverrideBefore);
+            mStatus.taking = false;
+            mStatus.overrideWasOn = false;
+            mWroteLast = false;
+            mStatus.mapped.fill(false);
+            mStatus.heldPerSecond.fill(0);
+            LOG_INFO("throttles given back to X-Plane ({}), override_throttles back to {}", why, mOverrideBefore);
+        }
         return;
     }
     if (!mStatus.taking) {

@@ -15,8 +15,10 @@
 
 #pragma once
 
+#include <set>
 #include <string>
 
+#include "imgui.h"
 #include "PageContext.h"
 #include "shared/levers/LeverMath.h"
 
@@ -51,6 +53,9 @@ private:
     // The first "Lever X" name not taken.
     std::string FreeName_cai(const profile::Profile& p) const;
 
+    // The advanced settings of the picked lever (the dead zones), in a popup inside the page.
+    void ui_advanced_cai(profile::Profile& p, const ImVec2& pagePos, const ImVec2& pageSize);
+
     PageContext&        mCtx;
     levers::AxisLearner mLearner;
     int                 mPicked = -1;        // a row the user clicked (-1 = the learner's pick)
@@ -65,6 +70,10 @@ private:
     int                 mTakenAxis = -1;     // the found axis that is already a lever, and since when
     double              mTakenSince = 0.0;   // (after 3 s it listens again)
     bool                mFocusName = false;  // put the cursor in the name field on the next frame
+    int                 mBoundConfirmAxis = -1; // the bound axis waiting for "Sure?" on the action button
+    double              mBoundConfirmUntil = 0.0;
+    std::set<int>       mKnownAxes;          // axes once used by a lever or moved: shown even when they rest at 0
+    bool                mOpenAdvanced = false; // the cog was clicked: open the popup on this frame
 };
 
 } // namespace sl::pages

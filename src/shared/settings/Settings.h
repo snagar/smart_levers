@@ -4,7 +4,7 @@
 // here: they are JSON files in <plugin folder>/profiles/ (shared/profile/ProfileStore).
 //
 //   [window]
-//   size=default                 ; default | larger (| largest): text +1 px and window +12 % per step
+//   size=default                 ; default | larger (| largest): text +2 px and window +12 % per step
 //   width=646                    ; 2D and VR: the last size used at "default" (0 or missing = the default)
 //   height=450
 //   width_larger=724             ; the same at "larger" (and width_largest / height_largest)

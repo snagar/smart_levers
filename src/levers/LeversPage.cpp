@@ -80,11 +80,12 @@ void LeversPage::ui_draw_cai()
 {
     profile::Profile* p = mCtx.profiles.Active_cai();
     if (!p) {
-        ui::ui_wrapped_text_cai("First pick a profile and press \"Activate profile on this aircraft\" (step 1).", &ui::theme::kChangedText);
+        ui::ui_wrapped_text_cai("First pick a profile and press Update (step 1).", &ui::theme::kChangedText);
         if (ui::ui_button_cai("Go to step 1"))
             mCtx.show(Page::Profiles);
         return;
     }
+    const ImVec2 pagePos = ImGui::GetWindowPos(), pageSize = ImGui::GetWindowSize();
     if (mName[0] == '\0')
         std::snprintf(mName, sizeof(mName), "%s", FreeName_cai(*p).c_str());
     if (!mSelected.empty() && !p->FindLever_cai(mSelected))
@@ -118,9 +119,8 @@ void LeversPage::ui_draw_cai()
                            "A lever used here must not be bound in X-Plane's joystick settings.",
                            fonts::kTitleSize);
     ImGui::SameLine();
-    ui::ui_text_ellipsis_cai(fmt::format("Add every physical lever you will use{}, then continue.",
-                                         engines > 0 ? fmt::format(" ({} engines on this aircraft)", engines) : std::string()),
-                             ImGui::GetContentRegionAvail().x);
+    ui::ui_profile_line_cai(p->name, fmt::format("Add every physical lever you will use{}, then continue.",
+                                                 engines > 0 ? fmt::format(" ({} engines on this aircraft)", engines) : std::string()));
 
     const float doneH = ImGui::GetFrameHeightWithSpacing() + 4.0f;
     const float leftW = std::max(ui::Px_cai(130.0f), ImGui::GetContentRegionAvail().x * 0.24f);
@@ -150,6 +150,7 @@ void LeversPage::ui_draw_cai()
             mCtx.selectedLever = p->levers.empty() ? std::string() : p->levers.front().id;
         mCtx.show(Page::Mappings);
     }
+    ui_advanced_cai(*p, pagePos, pageSize);
 }
 
 // The levers list on the left.
@@ -159,7 +160,7 @@ void LeversPage::ui_lever_list_cai(profile::Profile& p)
     ImGui::TextUnformatted("Levers");
     fonts::PopRole_cai();
     ImGui::SameLine();
-    ui::ui_help_marker_cai("Click a name to update that lever: everything on the right is for it (name, Reversed, Move or "
+    ui::ui_help_marker_cai("Click a name to update that lever: everything on the right is for it (name, Reversed, "
                            "Give an axis). Click another name to switch to it; click the same name again, or Exit update, "
                            "to go back to adding a new lever.\n\n"
                            ICON_FA_TRASH " before a name: delete the lever, with its mappings and events. Click it, then "
@@ -274,9 +275,8 @@ void LeversPage::ui_action_line_cai(profile::Profile& p, int best)
                            "The button on the right does what fits the item picked on the left:\n"
                            "- Add (no lever picked; press + New lever): adds the found axis as a new lever, with the "
                            "name below;\n"
-                           "- Give (a detached lever picked): gives it the found axis, with everything it had;\n"
-                           "- Move (a lever with an axis picked): moves it to the found axis, its mappings and events "
-                           "stay.\n"
+                           "- Give (a lever picked): gives it the found axis, with its mappings and events. A lever "
+                           "that had an axis leaves the old one.\n"
                            "It is grey while no axis is found, or when the axis or the name is already in use.");
     ImGui::SameLine();
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -296,14 +296,14 @@ void LeversPage::ui_action_line_cai(profile::Profile& p, int best)
     } else {
         status = fmt::format(ICON_FA_CHECK " {} axis: {}", mPicked >= 0 ? "Picked" : "Found", best);
         if (lever)
-            status += fmt::format(" > {} {}", lever->axis < 0 ? "Give to" : "Move", lever->name);
+            status += fmt::format(" > Give to {}", lever->name);
         bg = ui::theme::kSaved;
         ink = ui::theme::kTextOnColor;
     }
     // The action: a short button at the end; its label fits what is picked on the left.
-    const char* action = !lever ? ICON_FA_PLUS " Add" : lever->axis < 0 ? ICON_FA_LINK " Give" : ICON_FA_EXCHANGE_ALT " Move";
+    const char* action = !lever ? ICON_FA_PLUS " Add" : ICON_FA_LINK " Give";
     const float gap = style.ItemSpacing.x * 0.5f;
-    const float actionW = ImGui::CalcTextSize(ICON_FA_EXCHANGE_ALT " Move").x + style.FramePadding.x * 2.0f;
+    const float actionW = ImGui::CalcTextSize(ICON_FA_LINK " Give").x + style.FramePadding.x * 2.0f;
     const float statusW = std::max(ui::Px_cai(80.0f), ImGui::GetContentRegionAvail().x - h - actionW - gap * 2.0f);
     ui::ui_status_strip_cai(status, bg, ink, statusW, h);
     // Listen again: an icon button.
@@ -311,8 +311,28 @@ void LeversPage::ui_action_line_cai(profile::Profile& p, int best)
     if (ui::ui_square_icon_button_cai("##listenAgain", ICON_FA_REDO, h))
         Restart_cai();
     ImGui::SameLine(0.0f, gap);
-    if (ui::ui_color_button_cai(action, ImVec2(actionW, h), ui::theme::kSaved, WhyNot_cai(p, best).empty()))
-        AddLever_cai(p, best);
+    // An axis X-Plane still binds: a first click asks "Sure?" (orange, 3 s), a second one does it.
+    const bool bound = best >= 0 && mCtx.axes.Assignment_cai(best) > 0;
+    if (mBoundConfirmAxis >= 0 && (mBoundConfirmAxis != best || ImGui::GetTime() > mBoundConfirmUntil))
+        mBoundConfirmAxis = -1;
+    const bool asking = bound && mBoundConfirmAxis == best;
+    if (ui::ui_color_button_cai(asking ? ICON_FA_EXCLAMATION_TRIANGLE " Sure?##act" : action, ImVec2(actionW, h),
+                                asking ? ui::theme::kChanged : ui::theme::kSaved, WhyNot_cai(p, best).empty())) {
+        if (bound && !asking) {
+            mBoundConfirmAxis = best;
+            mBoundConfirmUntil = ImGui::GetTime() + 3.0;
+            mCtx.Say_cai(fmt::format("Axis {} is bound in X-Plane: click again to use it anyway", best), true);
+        } else {
+            mBoundConfirmAxis = -1;
+            AddLever_cai(p, best);
+        }
+    }
+    if (lever && lever->axis >= 0 && best >= 0 && !bound)
+        ImGui::TimedTooltip::Text("%s", fmt::format("{} leaves axis {} and takes axis {} (its mappings stay).", lever->name,
+                                                    lever->axis, best).c_str());
+    if (bound)
+        ImGui::TimedTooltip::Text("%s", "This axis is bound in X-Plane's joystick settings: X-Plane and Smart Levers would fight over "
+                                        "it. Click twice to use it anyway, or set it to none in X-Plane first.");
 }
 
 // The header for "+ New lever": name and Reversed.
@@ -334,7 +354,7 @@ void LeversPage::ui_new_header_cai(profile::Profile&, int)
     ImGui::InputText("##leverName", mName, info::kMaxLeverName + 1);
     ImGui::SameLine();
     ImGui::Checkbox("Reversed", &mReversed);
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 0.0f);
     ui::ui_help_marker_cai("Tick it when the hardware reads backwards (forward gives smaller numbers). For everything this "
                            "lever drives.");
 }
@@ -349,14 +369,16 @@ void LeversPage::ui_lever_header_cai(profile::Profile& p, profile::Lever& lever,
     }
     ui::ui_help_marker_cai("The name of this physical lever (up to 20 characters). It is how the lever is shown on the left, "
                            "in Mappings and in Check live. Edit it here; a name another lever has is not taken.\n\n"
-                           "An orange Name: means the lever is detached (no axis): it keeps its mappings and events and "
-                           "drives nothing. Move a lever, then Give.");
+                           "An orange Name: means the lever needs attention:\n"
+                           "- detached (no axis): it keeps its mappings and events and drives nothing. Move a lever, then Give;\n"
+                           "- its axis is still bound in X-Plane: set it to none there, or detach it here (" ICON_FA_UNLINK ").");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    if (lever.axis >= 0)
+    const bool bound = lever.axis >= 0 && mCtx.axes.Assignment_cai(lever.axis) > 0;
+    if (lever.axis >= 0 && !bound)
         ImGui::TextUnformatted("Name:");
     else
-        ImGui::TextColored(ui::theme::kChangedText, "Name:");     // orange: detached, no axis
+        ImGui::TextColored(ui::theme::kChangedText, "Name:");     // orange: detached, or its axis bound in X-Plane
     ImGui::SameLine();
     ImGui::SameLine();
     ImGui::SetNextItemWidth(ui::Px_cai(110.0f));
@@ -376,22 +398,107 @@ void LeversPage::ui_lever_header_cai(profile::Profile& p, profile::Lever& lever,
     ImGui::SameLine();
     if (ImGui::Checkbox("Reversed", &lever.reversed))
         mCtx.profiles.MarkChanged_cai();
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 0.0f);
     ui::ui_help_marker_cai("Tick it when the hardware reads backwards (forward gives smaller numbers). For everything this "
                            "lever drives.");
     ImGui::SameLine();
     if (lever.axis < 0)
         return;                                            // detached: nothing more to show
-    ImGui::AlignTextToFramePadding();
-    if (mCtx.axes.Assignment_cai(lever.axis) > 0) {
+    // Bound in X-Plane: [detach][warning][?], the fix next to the warning.
+    if (bound) {
+        if (ui::ui_square_icon_button_cai("##detachHere", ICON_FA_UNLINK, ImGui::GetFrameHeight())) {
+            LOG_INFO("lever {} \"{}\" detached from axis {} (bound in X-Plane)", lever.id, lever.name, lever.axis);
+            p.DetachLever_cai(lever.id);
+            mCtx.profiles.MarkChanged_cai();
+            mCtx.Say_cai("Detached: it keeps its mappings; move the right lever, then Give");
+            mPicked = -1;
+            Restart_cai();
+            return;
+        }
+        ImGui::TimedTooltip::Text("%s", "Detach: take this axis away from the lever (it keeps its mappings).");
+        ImGui::SameLine(0.0f, 2.0f);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextColored(ui::theme::kChangedText, ICON_FA_EXCLAMATION_TRIANGLE);
-        ImGui::SameLine();
+        ImGui::SameLine(0.0f, 0.0f);
         ui::ui_help_marker_cai(kBoundHelp);
         ImGui::SameLine();
     }
     const std::vector<float>& values = mCtx.axes.Values_cai();
     const float raw = lever.axis < static_cast<int>(values.size()) ? values[static_cast<std::size_t>(lever.axis)] : 0.0f;
-    ui::ui_bar_cai(raw, std::max(ui::Px_cai(40.0f), ImGui::GetContentRegionAvail().x), ui::theme::kSaved, -1.0f, true);
+    const float cog = ImGui::GetFrameHeight();
+    const float barW = std::max(ui::Px_cai(40.0f), ImGui::GetContentRegionAvail().x - cog - ImGui::GetStyle().ItemSpacing.x);
+    ui::ui_bar_cai(raw, barW, ui::theme::kSaved, -1.0f, true);
+    // Advanced: the dead zones, in a popup.
+    ImGui::SameLine();
+    if (ui::ui_square_icon_button_cai("##advanced", ICON_FA_COG, cog))
+        mOpenAdvanced = true;
+}
+
+// The advanced settings of `lever` (the dead zones), in a popup inside the page.
+void LeversPage::ui_advanced_cai(profile::Profile& p, const ImVec2& pagePos, const ImVec2& pageSize)
+{
+    constexpr const char* kPopup = "Advanced lever settings";
+    profile::Lever* lever = mSelected.empty() ? nullptr : p.FindLever_cai(mSelected);
+    if (mOpenAdvanced) {
+        mOpenAdvanced = false;
+        if (lever)
+            ImGui::OpenPopup(kPopup);
+    }
+    const ImVec2 size(std::min(pageSize.x - 20.0f, ui::Px_cai(400.0f)), 0.0f);
+    ImGui::SetNextWindowPos(ImVec2(pagePos.x + pageSize.x * 0.5f, pagePos.y + pageSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    if (!ImGui::BeginPopupModal(kPopup, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    if (!lever) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    fonts::PushRole_cai(fonts::Role::Title);
+    ImGui::TextUnformatted(lever->name.c_str());
+    fonts::PopRole_cai();
+    ImGui::SameLine();
+    ui::ui_help_marker_cai("Dead zones: near each end of the travel the lever reads exactly 0 % (idle zone) or 100 % (end "
+                           "zone), so it reaches both ends even when the hardware does not quite. The rest of the travel "
+                           "is stretched between them. For everything this lever drives.");
+    ImGui::Separator();
+    // One slider per end, in whole percent (0..20).
+    auto lmbda_zone = [&](const char* label, const char* id, float& zone) {
+        int percent = static_cast<int>(zone * 100.0f + 0.5f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(ui::Px_cai(80.0f));
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::SliderInt(id, &percent, 0, 20, "%d %%")) {
+            zone = static_cast<float>(percent) / 100.0f;
+            mCtx.profiles.MarkChanged_cai();
+        }
+    };
+    lmbda_zone("Idle zone", "##idleZone", lever->idleZone);
+    lmbda_zone("End zone", "##endZone", lever->endZone);
+    // The live position, before and after the zones.
+    const std::vector<float>& values = mCtx.axes.Values_cai();
+    const float raw = lever->axis >= 0 && lever->axis < static_cast<int>(values.size()) ? values[static_cast<std::size_t>(lever->axis)] : 0.0f;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Hardware");
+    ImGui::SameLine(ui::Px_cai(80.0f));
+    ui::ui_bar_cai(lever->reversed ? 1.0f - raw : raw, ImGui::GetContentRegionAvail().x, ui::theme::kButton, -1.0f, true);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Lever");
+    ImGui::SameLine(ui::Px_cai(80.0f));
+    ui::ui_bar_cai(levers::LeverPosition_cai(*lever, raw), ImGui::GetContentRegionAvail().x, ui::theme::kSaved, -1.0f, true);
+    if (lever->axis < 0)
+        ImGui::TextColored(ui::theme::kChangedText, "Detached: no live position.");
+    ImGui::Separator();
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ui::ui_button_cai("Reset", ImVec2(half, 0))) {
+        lever->idleZone = lever->endZone = info::kDefaultDeadZone;
+        mCtx.profiles.MarkChanged_cai();
+    }
+    ImGui::SameLine();
+    if (ui::ui_button_cai("Close", ImVec2(half, 0)))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 // The axes table: its header row stays in view, the rows scroll.
@@ -435,8 +542,11 @@ void LeversPage::ui_axes_cai(const profile::Profile& p, int best)
         const int role = mCtx.axes.Assignment_cai(i);
         const float moved = mLearner.Moved_cai(i);
         const profile::Lever* usedBy = p.LeverOnAxis_cai(i);
-        if (!usedBy && role <= 0 && std::fabs(value) < kNoise && moved < 0.01f)
-            continue;                                         // not bound, resting at 0, never moved: not a lever
+        const bool known = mKnownAxes.count(i) > 0;
+        if (!usedBy && !known && role <= 0 && std::fabs(value) < kNoise && moved < 0.01f)
+            continue;                                         // not bound, resting at 0, never moved or used: not a lever
+        if (usedBy || moved >= 0.01f || std::fabs(value) >= kNoise)
+            mKnownAxes.insert(i);                             // stays in the table (e.g. after Detach, resting at 0)
         ++shown;
         ImGui::TableNextRow();
         if (usedBy)
@@ -478,17 +588,19 @@ void LeversPage::ui_axes_cai(const profile::Profile& p, int best)
 // Gives the axis to a new lever, or back to the picked detached one.
 void LeversPage::AddLever_cai(profile::Profile& p, int axis)
 {
-    std::string name;
+    std::string name, from;
     if (profile::Lever* target = mSelected.empty() ? nullptr : p.FindLever_cai(mSelected)) {
         name = target->name;
         LOG_INFO("lever {} \"{}\" {} axis {} (X-Plane role {}); its mappings and events stay", target->id, name,
                  target->axis >= 0 ? fmt::format("moved from axis {} to", target->axis) : std::string("given"), axis,
                  mCtx.axes.Assignment_cai(axis));
+        if (target->axis >= 0)
+            from = fmt::format("axis {} > ", target->axis);
         target->axis = axis;
     } else {
         profile::Lever& lever = p.AddLever_cai(std::string(Utils::Trim_cai(mName)), axis);
         lever.reversed = mReversed;
-        lever.deadZone = info::kDefaultDeadZone;
+        lever.idleZone = lever.endZone = info::kDefaultDeadZone;
         lever.mappings.push_back(profile::Mapping{});      // a throttle, no engines yet: picked in Mappings
         name = lever.name;
         LOG_INFO("lever {} \"{}\" added on axis {} (X-Plane role {})", lever.id, name, axis, mCtx.axes.Assignment_cai(axis));
@@ -496,9 +608,9 @@ void LeversPage::AddLever_cai(profile::Profile& p, int axis)
     }
     mCtx.profiles.MarkChanged_cai();
     if (mCtx.axes.Assignment_cai(axis) > 0)
-        mCtx.Say_cai(fmt::format("{} on axis {} - but X-Plane still binds it: set it to none in X-Plane", name, axis), true);
+        mCtx.Say_cai(fmt::format("{}: {}axis {} - but X-Plane still binds it: set it to none in X-Plane", name, from, axis), true);
     else
-        mCtx.Say_cai(fmt::format("{} on axis {}. Move the next lever, or Done", name, axis));
+        mCtx.Say_cai(fmt::format("{}: {}axis {}. Move the next lever, or Done", name, from, axis));
     Restart_cai();
 }
 

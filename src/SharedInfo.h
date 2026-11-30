@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.1";     // change before a release
-inline constexpr std::string_view kBuild        = "12";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "24";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
@@ -55,7 +55,7 @@ inline constexpr int kWindowMinHeight = 320;
 inline constexpr int kWindowMaxWidth  = 1600;
 inline constexpr int kWindowMaxHeight = 1100;
 
-// Sizes: "default" (the sizes above, text 13 px) and "larger" (window +12 %, every text +1 px).
+// Sizes: "default" (the sizes above, text 13 px) and "larger" (window +12 %, every text +2 px).
 // Ready for a third ("largest": +24 %, +2 px): raise kSizeSteps to 3 to offer it.
 inline constexpr int         kSizeSteps      = 2;     // offered to the user
 inline constexpr int         kMaxSizeSteps   = 3;     // the settings and fonts handle this many
@@ -86,7 +86,7 @@ inline constexpr int              kProfileFormat   = 1;                    // "f
 
 // --- Levers --------------------------------------------------------------------------
 inline constexpr int   kMaxEngines       = 16;      // X-Plane's per-engine arrays
-inline constexpr float kDefaultDeadZone  = 0.02f;   // at each end of the travel
+inline constexpr float kDefaultDeadZone  = 0.0f;    // at each end of the travel
 inline constexpr float kLearnMinMove     = 0.15f;   // Add a lever: the axis must move this much to be picked
 inline constexpr int   kMaxLeverName     = 20;      // characters in a lever's name
 

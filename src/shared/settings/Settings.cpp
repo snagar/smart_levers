@@ -134,7 +134,7 @@ std::string Settings::ToText_cai() const
     text += ";          close X-Plane first: the plugin writes it again when it stops.\n";
     text += "; The profiles are not here: they are the .json files in the profiles folder.\n\n";
     text += "[window]\n";
-    text += fmt::format("size={}               ; default | larger: text +1 px, window +12 %\n",
+    text += fmt::format("size={}               ; default | larger: text +2 px, window +12 %\n",
                         info::kSizeStepNames[std::clamp(window.sizeStep, 0, info::kMaxSizeSteps - 1)]);
     for (int step = 0; step < info::kMaxSizeSteps; ++step) {
         const std::size_t i = static_cast<std::size_t>(step);

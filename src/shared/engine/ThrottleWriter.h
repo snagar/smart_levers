@@ -9,6 +9,7 @@
 //     X-Plane still has bound), so the override does not freeze them.
 // "Held": each frame the values written last frame are read back; when something else (the
 // aircraft's own plugin, an axis still bound) moved them, it is counted - "held N/s" on Check live.
+// The prop and mixture handles are written by two HandleWriters ticked from here.
 // The override is given back when paused, when nothing is mapped, on an aircraft change and when
 // the plugin stops.
 
@@ -21,24 +22,17 @@
 #include "XPLMDataAccess.h"
 
 #include "SharedInfo.h"
+#include "shared/engine/HandleWriter.h"
+#include "shared/engine/WriterStatus.h"
 #include "shared/profile/Profile.h"
 
 namespace sl::engine {
 
-// What Check live shows.
-struct ThrottleStatus {
-    bool                                 taking = false;         // the override is ours now
-    bool                                 overrideWasOn = false;  // it was already on when we took it (another plugin?)
-    bool                                 available = true;       // the datarefs exist
-    int                                  engines = 0;
-    std::array<float, info::kMaxEngines> written{};              // what we wrote this frame
-    std::array<bool, info::kMaxEngines>  mapped{};
-    std::array<int, info::kMaxEngines>   drivers{};              // mappings on the engine (more than 1: a conflict)
-    std::array<int, info::kMaxEngines>   heldPerSecond{};        // frames something else moved it, last second
-};
+using ThrottleStatus = WriterStatus;
 
 class ThrottleWriter {
 public:
+    ThrottleWriter();
     ~ThrottleWriter();
 
     // Every frame: writes the throttles from `profile` when `run`, else gives them back.
@@ -49,6 +43,8 @@ public:
     int Engines_cai();
     // What Check live shows.
     const ThrottleStatus& Status_cai() const { return mStatus; }
+    // What Check live shows for `kind` (Throttle, Prop, Mixture).
+    const WriterStatus& StatusOf_cai(profile::Kind kind) const;
 
 private:
     // Finds the datarefs (once).
@@ -66,6 +62,8 @@ private:
     bool                                 mWroteLast = false;
     std::array<int, info::kMaxEngines>   mHeldCount{};
     double                               mWindowStart = 0.0;     // the held counts' second
+    HandleWriter                         mProp;                  // the prop handles (no override)
+    HandleWriter                         mMixture;               // the mixture handles (no override)
 };
 
 } // namespace sl::engine

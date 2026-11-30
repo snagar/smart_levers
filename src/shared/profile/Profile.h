@@ -36,7 +36,6 @@ struct Mapping {
     bool             enabled = true;
     Kind             kind = Kind::Throttle;
     std::vector<int> engines;               // 1-based, sorted, no duplicates
-    bool             invert = false;        // this output goes the other way
     Target           target;
 };
 
@@ -47,7 +46,8 @@ struct Lever {
     int                  axis = -1;         // index in sim/joystick/joystick_axis_values; -1 = detached (no axis)
     std::string          device;            // not known to X-Plane's datarefs yet: empty
     bool                 reversed = false;  // the hardware reads backwards: for everything it drives
-    float                deadZone = 0.02f;  // at each end of the travel (0..0.2)
+    float                idleZone = 0.0f;   // dead zone at the idle end (0..0.2): reads 0 % inside it
+    float                endZone = 0.0f;    // dead zone at the full end (0..0.2): reads 100 % inside it
     std::vector<Mapping> mappings;
 };
 

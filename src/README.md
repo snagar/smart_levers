@@ -11,7 +11,7 @@ folder, and code that several screens use is in `shared/`.
 | `PageContext.h` | What every page shares (profiles, settings, axes, throttles, go to a page) |
 | `SharedInfo.h` | Fixed values: version, names, window sizes, file names |
 | `Globals` | Runtime values: plugin / X-Plane folders, X-Plane version, VR |
-| `profiles/` | Step 1: the profiles, Activate profile on this aircraft, Donate / About |
+| `profiles/` | Step 1: the profiles, Update / Exit update, Donate / About |
 | `levers/` | Step 2: Levers - add every physical lever (move it), rename, detach, delete |
 | `mappings/` | Step 3: what each lever drives, on which engines |
 | `live/` | Step 4: raw axis -> output per engine |

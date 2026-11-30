@@ -73,25 +73,33 @@ int SizeStep_cai()
 // The text size of `role`.
 float Size_cai(Role role)
 {
-    const float add = static_cast<float>(gSizeStep);
+    const float add = StepAdd_cai();
     switch (role) {
         case Role::Regular: return kFontSize + add;
         case Role::Tree:    return kTreeSize + add;
         case Role::Title:   return kTitleSize + add;
+        case Role::Small:   return kSmallSize + add;
+        case Role::Bold:    return kFontSize + add;
     }
     return kFontSize + add;
+}
+
+// What the size step adds to every text size (px).
+float StepAdd_cai()
+{
+    return kStepPx * static_cast<float>(gSizeStep);
 }
 
 // The help popups' text size.
 float HelpSize_cai()
 {
-    return kHelpSize + static_cast<float>(gSizeStep);
+    return kHelpSize + StepAdd_cai();
 }
 
 // Pushes the font and size of `role`.
 void PushRole_cai(Role role)
 {
-    ImGui::PushFont(role == Role::Title && bold ? bold : regular, Size_cai(role));
+    ImGui::PushFont((role == Role::Title || role == Role::Bold) && bold ? bold : regular, Size_cai(role));
 }
 
 // Pops what PushRole_cai pushed.
