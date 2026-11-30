@@ -112,7 +112,7 @@ std::string ProfileStore::ToJson_cai(const Profile& p)
     root["levers"] = levers;
     ojson events = ojson::array();
     for (const Event& e : p.events) {
-        events.push_back({{"enabled", e.enabled}, {"lever", e.lever}, {"centre", e.centre}, {"width", e.width},
+        events.push_back({{"enabled", e.enabled}, {"lever", e.lever}, {"slot", e.slot}, {"centre", e.centre}, {"left", e.left}, {"right", e.right},
                           {"direction", DirectionName_cai(e.direction)}, {"command", e.command},
                           {"mode", FireModeName_cai(e.mode)}, {"repeat_s", e.repeatS}});
     }
@@ -205,7 +205,10 @@ bool ProfileStore::FromJson_cai(const std::string& text, Profile& p, std::string
         e.enabled = Get_cai<bool>(ej, "enabled", true);
         e.lever = Get_cai<std::string>(ej, "lever", "");
         e.centre = std::clamp(Get_cai<float>(ej, "centre", 0.5f), 0.0f, 1.0f);
-        e.width = std::clamp(Get_cai<float>(ej, "width", 0.01f), 0.0f, 0.5f);
+        const float oldWidth = Get_cai<float>(ej, "width", 0.0f);   // before 0.1.27: one width, both sides
+        e.left = std::clamp(Get_cai<float>(ej, "left", oldWidth), 0.0f, 0.5f);
+        e.right = std::clamp(Get_cai<float>(ej, "right", oldWidth), 0.0f, 0.5f);
+        e.slot = Get_cai<int>(ej, "slot", 0);
         const std::string direction = Get_cai<std::string>(ej, "direction", "either");
         e.direction = direction == "forward" ? Direction::Forward : direction == "backward" ? Direction::Backward : Direction::Either;
         e.command = Get_cai<std::string>(ej, "command", "");
@@ -216,6 +219,7 @@ bool ProfileStore::FromJson_cai(const std::string& text, Profile& p, std::string
             e.enabled = false;                               // its lever is gone
         p.events.push_back(std::move(e));
     }
+    p.FixEventSlots_cai();                                  // events before 0.1.27 have no slot
     return true;
 }
 

@@ -1,0 +1,85 @@
+# Smart Levers - design notes (agreed, not built yet)
+
+## Mappings screen (to build after the Levers screen is settled)
+
+* Window default 646 x 410 (+10 %), still overridable in smart_levers.ini.
+* Static header (does not scroll): lever name, axis, Reversed, **Idle zone** and **End zone**
+  (separate values, replacing the one dead zone), "Position now" bar on its own labelled line,
+  and the X-Plane binding warning.
+* "Engine groups, all levers" above Drives. Each button's label previews its result with the
+  levers and engines there are now: "A: 1-2  B: 3-4", "A: 1  B: 2", "Lever A: all 4".
+* Body: an ImGui child from under the header down to the bottom buttons. "Drives" is an always-open
+  list (VR: no dropdown) of Throttle / Reverse / Prop / Mixture, a tick on the kinds that are on;
+  the picked kind's settings beside it: switch, engines, target, Invert.
+* Invert shown only when the lever has 2+ mappings (alone it equals Reversed). Reversed is applied
+  before the idle / end zones, Invert after.
+* Bottom buttons pushed down to the panel's edge: Revert | Save profile | Check live >.
+
+## X-Plane bindings (learned in the Concorde test)
+
+* An axis X-Plane still binds to a throttle fights Smart Levers on the cockpit levers, even with
+  override_throttles on. A mapped axis must not be bound in X-Plane.
+* Any assignment number other than 0 means "bound". Done in 0.1.3: Levers page (list, status line,
+  help) and the README. Still to do: Mappings header and Check live.
+
+## 0.1.13 decisions (Mappings simplified)
+
+- Mappings header is read-only: name, axis, Reversed (+ help), bound warning, live bar. Name/axis/zones live on Levers.
+- Dead zones moved to Levers: a cog at the end of the picked lever's line opens "Advanced lever settings"
+  (Idle zone, End zone 0..20 %, hardware and lever bars, Reset, Close). JSON: `idle_zone`, `end_zone`;
+  an old `dead_zone` fills both.
+- Invert removed (screen and JSON; an old `invert` key is ignored). Reversed on the lever covers it.
+- Engine split line on top of the body, only with 2+ attached levers; button labels preview the groups.
+- Drives: an always-open list, one type per lever: Throttle (working), Prop and Mixture (greyed, later build).
+  Reverse is not a lever: it moves to the future Actions/commands work.
+
+## Later: buttons and actions (agreed direction, not designed in detail)
+
+- The plugin creates a fixed pool of its own commands; users bind joystick buttons to them in X-Plane.
+  The pool size is open; the button shifter plugin may be merged.
+- Concorde: one "toggle reverse all" command, no per-engine reverse: wait with the command mapping screen.
+
+## 0.1.16: prop and mixture
+
+- One type per lever: Throttle, Prop or Mixture (a click on the name in Drives picks it; the engines stay).
+- Prop and Mixture write the cockpit handles `sim/cockpit2/engine/actuators/prop_ratio` / `mixture_ratio`,
+  only for the engines a lever drives, with no override (there is none for the prop lever; override_mixture
+  bypasses the handle logic). Their axes must be unbound in X-Plane. Held detection as for throttles.
+- Engine split and the two-levers warning work per type. Check live adds a bar row per type being written.
+
+## 0.1.17: Profiles update mode
+
+- Profiles: [+ New] [Duplicate] under the list; Rename (pen) and Delete (trash, click twice in 3 s) next to the
+  picked profile's name. Delete is off for the profile being updated.
+- Only Profiles is open until Update. [Update] makes the picked profile the one in use on this aircraft (the
+  former "Activate profile on this aircraft") and opens Levers, Mappings and Check live; dimmed steps say why.
+- [Exit update] (orange) leaves update mode; with unsaved changes it asks Save / Discard / Cancel. The profile
+  keeps running. Picking another profile while updating only shows it ("Exit update on X first").
+- New opens in update mode; Duplicate does not. At start no profile is in update mode.
+- The status line says "Updating: X - unsaved changes" on every step; the steps' top line starts with the
+  profile name in bold.
+- Size button shows what a click gives (A+ / A-); each size step adds 2 px to every text.
+
+## 0.1.25: Events
+
+- An event: one lever, a zone (centre +- width, %; width 0 = a point; 0.1.26: it fires when a frame's move reaches it), a direction (Back = entered from above, Forward = from below,
+  Either), a mode (Once; Repeat every N s while inside; Hold = command begin on entry, end on leaving), one command.
+  A zone at an end of the travel can only be entered from one side (the editor warns).
+- Hysteresis 1 %: past the zone's edge to count as left. A lever that starts inside a zone does not fire.
+- Held commands end on leaving, Pause, the event switched off, its lever detached, the profile changed or stopped.
+- The runner (shared/engine/EventRunner) is ticked and stopped by the ThrottleWriter with the levers; the logic
+  (shared/events/EventLogic) is plain C++ and tested.
+- Commands: X-Plane's Resources/plugins/Commands.txt as a tree split at '/', with a word filter (any order, any
+  case; matches in bold), "In this profile" first, and "use <typed name>" for an aircraft's own command X-Plane
+  knows. Test runs the command once.
+- The bar: zones in colour, numbered badges above (moved aside when they would cover each other), the centres'
+  percent below (close ones share a label), the live position line. The list rows start with the same number.
+- One command per event; several (Actions) later. Events of a deleted lever stay in the file but are not shown.
+- 0.1.26: the events are listed under their lever in the left tree (open); the right side shows the lever's bar
+  and the picked event only. New event: at the lever's position now, +- 0. "Set to lever". The bar's ends read
+  "back 0 %" and "100 % forward" (after Reversed).
+- 0.1.27: up to 6 events per lever, each with a slot 1..6 kept for good (its badge number and colour; a new event
+  takes the lowest free slot; events from before get slots in file order). The tree shows "Event N" and the state;
+  the zone, direction, mode and command are in its tooltip. The zone is centre - L .. centre + R in whole percent
+  ([-] [nn] [+] for each; JSON `left` / `right`, an old `width` fills both). Set to lever is a crosshair icon.
+  "sim/none/none" is the placeholder of a new event: valid, never run, shown as "-", not "done".

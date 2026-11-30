@@ -154,9 +154,9 @@ void ProfilesPage::ui_list_cai()
     ImGui::TimedTooltip::Text("%s", "A copy of the picked profile with its levers and mappings (not in update mode).");
     // Donate and About: always in view.
     ui::ui_donate_button_cai("profiles", ImVec2(0, 0), true);
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Free");
+    // ImGui::SameLine(); // saar
+    // ImGui::AlignTextToFramePadding(); // saar
+    // ImGui::TextDisabled("Free"); // saar
     const char* about = ICON_FA_INFO_CIRCLE " About";
     ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(about).x - style.FramePadding.x * 2.0f);
     if (ui::ui_button_cai(about) && mOpenAbout)

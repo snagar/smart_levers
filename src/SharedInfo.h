@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.1";     // change before a release
-inline constexpr std::string_view kBuild        = "25";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "29";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
@@ -34,7 +34,7 @@ inline constexpr std::string_view kCmdTextSizeDesc = "Smart Levers: switch the w
 // --- About box -----------------------------------------------------------------------
 inline constexpr std::string_view kDesignedBy   = "Snagar.Dev";
 inline constexpr std::string_view kCodedBy      = "Claude.Ai";
-inline constexpr std::string_view kLicense      = "Free";
+inline constexpr std::string_view kLicense      = "MIT"; //"Free";
 inline constexpr std::string_view kDonatePayPal = "https://www.paypal.com/donate/?hosted_button_id=7PLEBGEGTQUXY";
 inline constexpr std::string_view kDonateKofi   = "https://ko-fi.com/snagardev";
 inline constexpr std::string_view kIconCredit   = "Icons: Font Awesome Free 5 (fa-solid-900) by Fonticons, Inc. - "

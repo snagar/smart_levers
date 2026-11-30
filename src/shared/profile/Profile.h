@@ -54,11 +54,15 @@ struct Lever {
 // A command at a zone of a lever's travel (the Events step; later build).
 enum class Direction { Forward, Backward, Either };
 enum class FireMode { Once, Repeat, Hold };
+inline constexpr int kMaxEventsPerLever = 6;
+
 struct Event {
     bool        enabled = true;
     std::string lever;                      // the lever's id
     float       centre = 0.5f;              // 0..1
-    float       width = 0.01f;              // +- around the centre
+    float       left = 0.0f;                // the zone goes this far below the centre (0..0.5)
+    float       right = 0.0f;               // and this far above it (both 0: a point)
+    int         slot = 0;                   // its number on its lever, 1..kMaxEventsPerLever, kept for good (badge, colour)
     Direction   direction = Direction::Either;
     std::string command;
     FireMode    mode = FireMode::Once;
@@ -79,6 +83,11 @@ struct Profile {
     std::vector<UsedIn>   usedIn;
     std::vector<Lever>    levers;
     std::vector<Event>    events;
+
+    // The lowest slot free on lever `leverId` (0: all kMaxEventsPerLever are used).
+    int FreeEventSlot_cai(const std::string& leverId) const;
+    // Gives every event without a slot (or with one taken twice on its lever) the lowest free one.
+    void FixEventSlots_cai();
     std::filesystem::path file;             // where it was read from / is saved to (not in the JSON)
 
     // A new lever with the next id, appended; returns it.

@@ -1,7 +1,8 @@
 // smart_levers - when a lever event fires: the zone, the direction, Once / Repeat / Hold
 //
-// An event watches one lever's position (0..1). Its zone is centre +- width. It fires when the lever ENTERS
-// the zone moving in its direction: Forward = coming from below the zone, Backward = from above, Either = any.
+// An event watches one lever's position (0..1). Its zone goes from centre - left to centre + right (both 0: a point). It fires when the
+// lever's move in one frame reaches the zone - so a fast move across it, or across a point, still counts -
+// moving in its direction: Forward = coming from below the zone, Backward = from above, Either = any.
 // (A zone at an end of the travel can only be entered from one side.)
 //   Once:   one command on that entry;
 //   Repeat: the command on entry, then every repeatS while the lever stays inside;

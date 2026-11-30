@@ -9,13 +9,13 @@ namespace sl::events {
 // The lowest position of the zone.
 float ZoneLow_cai(const profile::Event& event)
 {
-    return std::clamp(event.centre - event.width, 0.0f, 1.0f);
+    return std::clamp(event.centre - event.left, 0.0f, 1.0f);
 }
 
 // The highest position of the zone.
 float ZoneHigh_cai(const profile::Event& event)
 {
-    return std::clamp(event.centre + event.width, 0.0f, 1.0f);
+    return std::clamp(event.centre + event.right, 0.0f, 1.0f);
 }
 
 // True when the zone cannot be entered in the event's direction.
@@ -38,7 +38,9 @@ EventStep Step_cai(const profile::Event& event, EventState& state, float positio
         state.last = position;
         return step;
     }
-    if (!state.inside && inZone) {
+    const float from = std::min(state.last, position), to = std::max(state.last, position);
+    const bool crossed = !state.inside && to >= low && from <= high;   // this frame's move touches the zone (a point too)
+    if (crossed) {
         // Entered: from below (forward) or from above (backward)?
         const bool fromBelow = state.last < low;
         const bool fromAbove = state.last > high;
@@ -53,6 +55,13 @@ EventStep Step_cai(const profile::Event& event, EventState& state, float positio
             else
                 step.once = true;
             state.nextRepeat = now + std::max(0.05f, event.repeatS);
+        }
+        // Moved right across it in one frame: left again at once.
+        if (position < low - kHysteresis || position > high + kHysteresis) {
+            if (state.armed && event.mode == profile::FireMode::Hold)
+                step.end = true;
+            state.inside = false;
+            state.armed = false;
         }
     } else if (state.inside && (position < low - kHysteresis || position > high + kHysteresis)) {
         // Left (past the hysteresis).

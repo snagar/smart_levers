@@ -162,4 +162,27 @@ const char* FireModeName_cai(FireMode mode)
     return "once";
 }
 
+// The lowest slot free on lever `leverId`.
+int Profile::FreeEventSlot_cai(const std::string& leverId) const
+{
+    for (int slot = 1; slot <= kMaxEventsPerLever; ++slot)
+        if (std::none_of(events.begin(), events.end(), [&](const Event& e) { return e.lever == leverId && e.slot == slot; }))
+            return slot;
+    return 0;
+}
+
+// Gives every event without a slot (or a slot taken twice) the lowest free one, in file order.
+void Profile::FixEventSlots_cai()
+{
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        Event& e = events[i];
+        const bool taken = std::any_of(events.begin(), events.begin() + static_cast<long>(i),
+                                       [&](const Event& other) { return other.lever == e.lever && other.slot == e.slot; });
+        if (e.slot < 1 || e.slot > kMaxEventsPerLever || taken) {
+            e.slot = 0;
+            e.slot = FreeEventSlot_cai(e.lever);           // 0 when its lever has 6 already: kept, no badge number
+        }
+    }
+}
+
 } // namespace sl::profile

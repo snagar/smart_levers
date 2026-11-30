@@ -14,7 +14,7 @@ namespace {
 // True when two events are the same event (what the runner keeps state for).
 bool Same_cai(const profile::Event& a, const profile::Event& b)
 {
-    return a.enabled == b.enabled && a.lever == b.lever && a.centre == b.centre && a.width == b.width && a.direction == b.direction
+    return a.enabled == b.enabled && a.lever == b.lever && a.centre == b.centre && a.left == b.left && a.right == b.right && a.direction == b.direction
            && a.command == b.command && a.mode == b.mode && a.repeatS == b.repeatS;
 }
 
@@ -107,7 +107,7 @@ void EventRunner::Tick_cai(const profile::Profile* profile, const std::vector<fl
             mEvents[i] = event;
         }
         const profile::Lever* lever = profile->FindLever_cai(event.lever);
-        if (!event.enabled || event.command.empty() || !lever || lever->axis < 0 || lever->axis >= static_cast<int>(axes.size())) {
+        if (!event.enabled || event.command.empty() || event.command == "sim/none/none" || !lever || lever->axis < 0 || lever->axis >= static_cast<int>(axes.size())) {
             Run_cai(event, i, events::Stop_cai(event, mStates[i]));   // off, or no lever: nothing held
             continue;
         }

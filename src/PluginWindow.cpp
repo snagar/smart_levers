@@ -107,9 +107,12 @@ void PluginWindow::ui_steps_cai()
     const profile::Profile* p = mCtx.profiles.Active_cai();
     const bool profileDone = p && mCtx.profiles.Confirmed_cai();
     const bool leversDone = p && p->AttachedLevers_cai() > 0;
-    const bool mappingsDone = p && p->ActiveMappings_cai() > 0 && !mCtx.profiles.Changed_cai();
+    const bool mappingsDone = p && p->ActiveMappings_cai() > 0;   // unsaved changes show on the status line, not here
     const bool liveDone = mCtx.throttles.Status_cai().taking;
-    const bool eventsDone = p && std::any_of(p->events.begin(), p->events.end(), [](const profile::Event& e) { return e.enabled && !e.command.empty(); });
+    // Events done: one is on, with a real command X-Plane knows (not the sim/none/none placeholder).
+    const bool eventsDone = p && std::any_of(p->events.begin(), p->events.end(), [this](const profile::Event& e) {
+        return e.enabled && !e.command.empty() && e.command != "sim/none/none" && mCtx.throttles.Events_cai().Find_cai(e.command);
+    });
     constexpr const char* kWhy = "Pick a profile and press Update to open this step";
     const ui::Step steps[] = {
         {"Profile", profileDone, true},

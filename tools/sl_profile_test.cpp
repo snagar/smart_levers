@@ -58,7 +58,7 @@ sl::profile::Profile Concorde_cai()
     Mapping custom{true, Kind::Throttle, {3, 4}, {}};
     custom.target = Target{true, "Concorde/engines/throttle_lever", {2, 3}, 0.0f, 1.0f, true};
     b.mappings.push_back(custom);
-    p.events.push_back(Event{true, "L1", 0.02f, 0.01f, Direction::Backward, "sim/engines/thrust_reverse_hold", FireMode::Hold, 0.5f});
+    p.events.push_back(Event{true, "L1", 0.02f, 0.01f, 0.01f, 1, Direction::Backward, "sim/engines/thrust_reverse_hold", FireMode::Hold, 0.5f});
     p.NoteUsedIn_cai("CONCORDE FXP", "Aircraft/Concorde FXP/CONCORDE_FXP.acf", "2026-11-29");
     return p;
 }
@@ -240,7 +240,7 @@ void TestEvents_cai()
     using sl::profile::FireMode;
     Event back;                                     // the Concorde's reverse: 0..3 %, moving back
     back.centre = 0.015f;
-    back.width = 0.015f;
+    back.left = back.right = 0.015f;
     back.direction = Direction::Backward;
     EventState s;
     Check_cai(!Step_cai(back, s, 0.0f, 0.0).once, "event: a lever that starts inside does not fire");
@@ -252,14 +252,14 @@ void TestEvents_cai()
     Check_cai(!s.inside, "event: left past the hysteresis");
     Event fwd = back;
     fwd.centre = 0.05f;
-    fwd.width = 0.01f;
+    fwd.left = fwd.right = 0.01f;
     fwd.direction = Direction::Forward;
     EventState f;
     Step_cai(fwd, f, 0.0f, 0.0);
     Check_cai(Step_cai(fwd, f, 0.05f, 0.1).once, "event: entered moving forward fires");
     Step_cai(fwd, f, 0.5f, 0.2);
     Check_cai(!Step_cai(fwd, f, 0.05f, 0.3).once, "event: forward does not fire when entered moving back");
-    Check_cai(ZoneUnreachable_cai([] { Event e; e.centre = 0.0f; e.width = 0.02f; e.direction = Direction::Forward; return e; }()),
+    Check_cai(ZoneUnreachable_cai([] { Event e; e.centre = 0.0f; e.left = e.right = 0.02f; e.direction = Direction::Forward; return e; }()),
               "event: a forward zone at the bottom end cannot be reached");
     Event hold = back;
     hold.mode = FireMode::Hold;
@@ -276,6 +276,38 @@ void TestEvents_cai()
     Step_cai(rep, r, 0.5f, 0.0);
     Check_cai(Step_cai(rep, r, 0.0f, 1.0).once && !Step_cai(rep, r, 0.0f, 1.2).once && Step_cai(rep, r, 0.0f, 1.6).once,
               "event repeat: on entry, then every repeatS");
+
+    Event point;                                    // a point (width 0) at 50 %
+    point.centre = 0.5f;
+    point.left = point.right = 0.0f;
+    point.direction = Direction::Forward;
+    EventState pt;
+    Step_cai(point, pt, 0.2f, 0.0);
+    Check_cai(Step_cai(point, pt, 0.8f, 0.1).once && !pt.inside, "event: a fast move across a point fires, and has left it");
+    Check_cai(!Step_cai(point, pt, 0.3f, 0.2).once, "event: crossing a forward point moving back does not fire");
+    Check_cai(Step_cai(point, pt, 0.6f, 0.3).once, "event: crossing it forward again fires");
+    Event bottom = point;                           // a point at 0 %, moving back
+    bottom.centre = 0.0f;
+    bottom.direction = Direction::Backward;
+    EventState bt;
+    Step_cai(bottom, bt, 0.4f, 0.0);
+    Check_cai(Step_cai(bottom, bt, 0.0f, 0.1).once, "event: a point at 0 % fires when the lever reaches 0 moving back");
+
+    sl::profile::Profile slots;
+    for (int i = 0; i < 3; ++i) {
+        Event e;
+        e.lever = "L1";
+        slots.events.push_back(e);
+    }
+    slots.events[1].slot = 5;
+    slots.FixEventSlots_cai();
+    Check_cai(slots.events[0].slot == 1 && slots.events[1].slot == 5 && slots.events[2].slot == 2 && slots.FreeEventSlot_cai("L1") == 3,
+              "event slots: kept, the missing ones get the lowest free");
+    Event lr;
+    lr.centre = 0.02f;
+    lr.left = 0.02f;
+    lr.right = 0.03f;
+    Check_cai(Near_cai(ZoneLow_cai(lr), 0.0f) && Near_cai(ZoneHigh_cai(lr), 0.05f), "event zone: left and right of the centre");
 
     CommandList list;
     list.Parse_cai("sim/none/none                         Do nothing.\n"
