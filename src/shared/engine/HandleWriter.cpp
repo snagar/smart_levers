@@ -82,11 +82,24 @@ void HandleWriter::Tick_cai(const profile::Profile* profile, const std::vector<f
     }
     std::array<float, info::kMaxEngines> ratio{};
     XPLMGetDatavf(mRatio, ratio.data(), 0, engines);
+    // A constant-speed prop: the handle is the requested RPM. X-Plane recalculates prop_ratio from it in its own way,
+    // so the handle's position is read from the RPM (over the governor range), with a 1 % tolerance.
+    float tolerance = kHeldTolerance;
+    if (mRpm && mRpmMin && mRpmMax) {
+        const float lo = XPLMGetDataf(mRpmMin), hi = XPLMGetDataf(mRpmMax);
+        if (lo > 0.0f && hi > lo) {
+            std::array<float, info::kMaxEngines> rpm{};
+            XPLMGetDatavf(mRpm, rpm.data(), 0, engines);
+            for (int i = 0; i < engines; ++i)
+                ratio[static_cast<std::size_t>(i)] = std::clamp((rpm[static_cast<std::size_t>(i)] - lo) / (hi - lo), 0.0f, 1.0f);
+            tolerance = 0.01f;
+        }
+    }
     // Something else moved what we wrote last frame?
     if (mWroteLast)
         for (int i = 0; i < engines; ++i) {
             const std::size_t e = static_cast<std::size_t>(i);
-            if (mStatus.mapped[e] && std::fabs(ratio[e] - mLast[e]) > kHeldTolerance)
+            if (mStatus.mapped[e] && std::fabs(ratio[e] - mLast[e]) > tolerance)
                 ++mHeldCount[e];
         }
     const double now = XPLMGetElapsedTime();

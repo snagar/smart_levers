@@ -274,29 +274,37 @@ void ProfilesPage::ui_details_cai()
     bool changed = false;
     if (p.levers.empty())
         ui::ui_wrapped_text_cai(updatingThis ? "No levers yet: step 2, Levers." : "No levers yet.", &ui::theme::kTextDim);
-    for (std::size_t l = 0; l < p.levers.size(); ++l) {
-        const profile::Lever& lever = p.levers[l];
-        for (std::size_t m = 0; m < lever.mappings.size(); ++m) {
-            const profile::Mapping& mapping = lever.mappings[m];
-            bool on = mapping.enabled;
-            ImGui::PushID(static_cast<int>(l * 100 + m));
-            if (ui::ui_switch_cai("##on", on, edit != nullptr) && edit) {
-                edit->levers[l].mappings[m].enabled = on;
-                changed = true;
+    // Sorted by layer, then lever (a thin "Layer N" line between the layers).
+    for (int layer = 1; layer <= std::max(1, p.layers); ++layer) {
+        if (p.layers > 1) {
+            ImGui::TextDisabled("Layer %d", layer);
+            ImGui::Separator();
+        }
+        for (std::size_t l = 0; l < p.levers.size(); ++l) {
+            const profile::Lever& lever = p.levers[l];
+            for (std::size_t m = 0; m < lever.mappings.size(); ++m) {
+                if (lever.mappings[m].layer != layer)
+                    continue;
+                const profile::Mapping& mapping = lever.mappings[m];
+                bool on = mapping.enabled;
+                ImGui::PushID(static_cast<int>(l * 100 + m));
+                if (ui::ui_switch_cai("##on", on, edit != nullptr) && edit) {
+                    edit->levers[l].mappings[m].enabled = on;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                std::string engines;
+                for (int e : mapping.engines)
+                    engines += fmt::format("{} ", e);
+                const std::string text = fmt::format("{} > {} {}", lever.name, profile::KindName_cai(mapping.kind),
+                                                     engines.empty() ? std::string("(no engines)") : engines);
+                if (on)
+                    ImGui::TextUnformatted(text.c_str());
+                else
+                    ImGui::TextDisabled("%s", text.c_str());
+                ImGui::PopID();
             }
-            ImGui::SameLine();
-            ImGui::AlignTextToFramePadding();
-            std::string engines;
-            for (int e : mapping.engines)
-                engines += fmt::format("{} ", e);
-            const std::string text = fmt::format("{}{} > {} {}", p.layers > 1 ? fmt::format("L{} ", mapping.layer) : std::string(),
-                                                 lever.name, profile::KindName_cai(mapping.kind),
-                                                 engines.empty() ? std::string("(no engines)") : engines);
-            if (on)
-                ImGui::TextUnformatted(text.c_str());
-            else
-                ImGui::TextDisabled("%s", text.c_str());
-            ImGui::PopID();
         }
     }
     ImGui::EndChild();
