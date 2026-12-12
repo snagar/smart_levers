@@ -135,6 +135,8 @@ set(SL_CORE_SOURCES
     src/shared/profile/ProfileSet.h
     src/shared/levers/LeverMath.cpp
     src/shared/levers/LeverMath.h
+    src/shared/levers/Shift.cpp
+    src/shared/levers/Shift.h
     src/shared/events/CommandList.cpp
     src/shared/events/CommandList.h
     src/shared/events/EventLogic.cpp

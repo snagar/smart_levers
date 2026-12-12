@@ -61,6 +61,8 @@ ImVec4 ui_pulse_color_cai(const ImVec4& color, float strength = 0.45f);
 void ui_text_ellipsis_cai(const std::string& text, float maxWidth, const ImVec4* color = nullptr);
 // A step's top line: the profile's name in bold, then `text` (cut with "..." to the width left).
 void ui_profile_line_cai(const std::string& profile, const std::string& text);
+// A timed tooltip on the last item that stays long enough to read: about 10 s, more for longer text.
+void ui_tip_cai(const std::string& text);
 
 // `text` shortened in the middle ("Cessna_172SP_G1...n_v2.acf") to fit `maxWidth`.
 std::string EllipsisMiddle_cai(const std::string& text, float maxWidth);

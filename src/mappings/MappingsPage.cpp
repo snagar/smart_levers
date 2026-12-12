@@ -12,6 +12,7 @@
 
 #include "SharedInfo.h"
 #include "shared/engine/Axes.h"
+#include "shared/engine/ThrottleWriter.h"
 #include "shared/levers/LeverMath.h"
 #include "shared/log/Log.h"
 #include "shared/profile/ProfileSet.h"
@@ -31,13 +32,22 @@ const char* DriveName_cai(profile::Kind kind)
     return kind == profile::Kind::Prop ? "Prop" : kind == profile::Kind::Mixture ? "Mixture" : "Throttle";
 }
 
-// The lever's drive: its throttle, prop or mixture mapping (a throttle one made when missing).
-profile::Mapping& Drive_cai(profile::Lever& lever)
+// True for the kinds a lever drives (throttle, prop, mixture).
+bool IsDrive_cai(profile::Kind kind)
+{
+    return kind == profile::Kind::Throttle || kind == profile::Kind::Prop || kind == profile::Kind::Mixture;
+}
+
+// The lever's drive in shift `layer`: its throttle, prop or mixture mapping there (a throttle one made when missing).
+profile::Mapping& Drive_cai(int layer, profile::Lever& lever)
 {
     for (profile::Mapping& m : lever.mappings)
-        if (m.kind == profile::Kind::Throttle || m.kind == profile::Kind::Prop || m.kind == profile::Kind::Mixture)
+        if (IsDrive_cai(m.kind) && m.layer == layer)
             return m;
-    lever.mappings.push_back(profile::Mapping{});
+    profile::Mapping m;
+    m.layer = layer;
+    m.enabled = layer == 1;                             // a new layer's drive starts off: the user picks it
+    lever.mappings.push_back(m);
     return lever.mappings.back();
 }
 
@@ -119,10 +129,11 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     // The body scrolls; Save and the next step stay in view below it.
     const float barH = ImGui::GetFrameHeightWithSpacing() + 4.0f;
     ImGui::BeginChild("##leverSettings", ImVec2(0.0f, -barH));
+    ui_layers_cai(p);
     ui_split_cai(p, lever, engines);
     ui_conflicts_cai(p, engines);
     fonts::PushRole_cai(fonts::Role::Title);
-    ImGui::TextUnformatted("Drives");
+    ImGui::TextUnformatted(p.layers > 1 ? fmt::format("Drives in layer {}", mLayer).c_str() : "Drives");
     fonts::PopRole_cai();
     ImGui::SameLine();
     ui::ui_help_marker_cai("What this lever drives: one type per lever. Click a type's name to pick it, switch it on, then click the engine "
@@ -135,6 +146,66 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     ui_drives_cai(lever, engines);
     ImGui::EndChild();
     ui_save_bar_cai(p, engines);
+}
+
+// The shift layers: how many (with Pickup), and the layer edited below.
+void MappingsPage::ui_layers_cai(profile::Profile& p)
+{
+    if (mLayer > p.layers)
+        mLayer = 1;
+    const float side = ImGui::GetFrameHeight();
+    ui::ui_help_marker_cai("Shift layers: the same levers drive other cockpit levers in each layer - for example the "
+                           "throttles in layer 1 and the mixtures in layer 2. Move between layers with the commands "
+                           "smart_levers/shift/next, previous, layer_1..4, or hold_1..4 (that layer while the button is "
+                           "held). You always start in layer 1.\n\n"
+                           "Pickup: after a shift, a cockpit lever stays where it is until your lever meets it, so "
+                           "nothing jumps. Off: it jumps to your lever at once.\n\n"
+                           "Each lever has one type per layer: pick a layer below, then its Drives.");
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Layers");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(p.layers <= 1);
+    if (ImGui::Button("-##layers", ImVec2(side, side))) {
+        --p.layers;
+        mCtx.profiles.MarkChanged_cai();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, 2.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%d", p.layers);
+    ImGui::SameLine(0.0f, 2.0f);
+    ImGui::BeginDisabled(p.layers >= profile::kMaxLayers);
+    if (ImGui::Button("+##layers", ImVec2(side, side))) {
+        ++p.layers;
+        mCtx.profiles.MarkChanged_cai();
+    }
+    ImGui::EndDisabled();
+    if (p.layers > 1) {
+        // The layer edited below, on the same line; the one flying now is marked.
+        ImGui::SameLine(0.0f, ui::Px_cai(12.0f));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Edit");
+        for (int l = 1; l <= p.layers; ++l) {
+            ImGui::SameLine(0.0f, l == 1 ? -1.0f : 2.0f);
+            const bool live = l == mCtx.throttles.Layer_cai();
+            const std::string label = fmt::format("{}{}##editLayer{}", l, live ? " " ICON_FA_PLANE : "", l);
+            if (ui::ui_color_button_cai(label.c_str(), ImVec2(0, 0), l == mLayer ? ui::theme::kButton : ui::theme::kButtonOff))
+                mLayer = l;
+            ui::ui_tip_cai(fmt::format("Layer {}{}", l, live ? " - the levers drive this one now" : ""));
+        }
+        ImGui::SameLine(0.0f, ui::Px_cai(12.0f));
+        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize("Pickup (?)").x + ImGui::GetFrameHeight() * 2.0f)
+            ImGui::NewLine();                                // narrow: Pickup on the next line
+        if (ImGui::Checkbox("Pickup", &p.pickup))
+            mCtx.profiles.MarkChanged_cai();
+        ImGui::SameLine(0.0f, 0.0f);
+        ui::ui_help_marker_cai("Pickup on: after a shift, a cockpit lever stays where it is until your hardware lever meets "
+                               "it (comes within 2 % of it, or passes it), so nothing jumps. The status line says where to "
+                               "move the lever.\n\nPickup off: after a shift, the cockpit levers jump to your hardware "
+                               "levers at once.");
+    }
+    ImGui::Spacing();
 }
 
 // The header: name (read-only), axis, Reversed, the live position.
@@ -179,10 +250,10 @@ void MappingsPage::ui_header_cai(profile::Lever& lever)
 void MappingsPage::ui_split_cai(profile::Profile& p, profile::Lever& lever, int engines)
 {
     // The levers with an axis that drive the same type as this one.
-    const profile::Kind kind = Drive_cai(lever).kind;
+    const profile::Kind kind = Drive_cai(mLayer, lever).kind;
     std::vector<profile::Lever*> attached;
     for (profile::Lever& l : p.levers)
-        if (l.axis >= 0 && Drive_cai(l).kind == kind)
+        if (l.axis >= 0 && Drive_cai(mLayer, l).kind == kind)
             attached.push_back(&l);
     const int count = static_cast<int>(attached.size());
     if (count < 2)
@@ -217,7 +288,7 @@ void MappingsPage::ui_split_cai(profile::Profile& p, profile::Lever& lever, int 
     lmbda_fit(splitLabel);
     if (ui::ui_button_cai(splitLabel.c_str())) {
         for (int k = 0; k < count; ++k) {
-            profile::Mapping& m = Drive_cai(*attached[static_cast<std::size_t>(k)]);
+            profile::Mapping& m = Drive_cai(mLayer, *attached[static_cast<std::size_t>(k)]);
             m.engines = Range_cai(k * engines / count + 1, (k + 1) * engines / count);
             m.enabled = !m.engines.empty();
         }
@@ -226,7 +297,7 @@ void MappingsPage::ui_split_cai(profile::Profile& p, profile::Lever& lever, int 
     lmbda_fit(eachLabel);
     if (ui::ui_button_cai(eachLabel.c_str())) {
         for (int k = 0; k < count; ++k) {
-            profile::Mapping& m = Drive_cai(*attached[static_cast<std::size_t>(k)]);
+            profile::Mapping& m = Drive_cai(mLayer, *attached[static_cast<std::size_t>(k)]);
             m.engines = k < engines ? std::vector<int>{k + 1} : std::vector<int>{};
             m.enabled = !m.engines.empty();
         }
@@ -235,8 +306,8 @@ void MappingsPage::ui_split_cai(profile::Profile& p, profile::Lever& lever, int 
     lmbda_fit(allLabel);
     if (ui::ui_button_cai(allLabel.c_str(), ImVec2(0, 0), lever.axis >= 0)) {
         for (profile::Lever* other : attached)
-            Drive_cai(*other).engines.clear();
-        profile::Mapping& m = Drive_cai(lever);
+            Drive_cai(mLayer, *other).engines.clear();
+        profile::Mapping& m = Drive_cai(mLayer, lever);
         m.engines = Range_cai(1, engines);
         m.enabled = true;
         mCtx.profiles.MarkChanged_cai();
@@ -250,7 +321,7 @@ void MappingsPage::ui_split_cai(profile::Profile& p, profile::Lever& lever, int 
 void MappingsPage::ui_drives_cai(profile::Lever& lever, int engines)
 {
     ImGui::BeginChild("##drives", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-    profile::Mapping& m = Drive_cai(lever);
+    profile::Mapping& m = Drive_cai(mLayer, lever);
     for (profile::Kind kind : kDriveKinds) {
         const char* name = DriveName_cai(kind);
         ImGui::PushID(name);
@@ -259,15 +330,17 @@ void MappingsPage::ui_drives_cai(profile::Lever& lever, int engines)
             const char* what = kind == profile::Kind::Throttle ? "throttles" : kind == profile::Kind::Prop ? "props" : "mixtures";
             bool off = false;
             bool pick = ui::ui_switch_cai("##on", off, true);
-            ImGui::TimedTooltip::Text("Switch on to make this lever drive the %s instead (one type per lever; the engines stay).", what);
+            ui::ui_tip_cai(fmt::format("Switch on to make this lever drive the {} instead (one type per lever; the engines stay).", what));
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
             pick = ImGui::Selectable(name, false, 0, ImVec2(ImGui::CalcTextSize(name).x, 0.0f)) || pick;
-            ImGui::TimedTooltip::Text("Click to make this lever drive the %s instead (one type per lever; the engines stay).", what);
+            ui::ui_tip_cai(fmt::format("Click to make this lever drive the {} instead (one type per lever; the engines stay).", what));
             if (pick) {
                 m.kind = kind;
                 m.enabled = true;
-                std::erase_if(lever.mappings, [&m](const profile::Mapping& other) { return &other != &m; });
+                std::erase_if(lever.mappings, [&m](const profile::Mapping& other) {
+                    return &other != &m && other.layer == m.layer && IsDrive_cai(other.kind);   // one type per lever per layer
+                });
                 mCtx.profiles.MarkChanged_cai();
                 ImGui::PopID();
                 break;                                     // m moved: draw again next frame
@@ -282,7 +355,7 @@ void MappingsPage::ui_drives_cai(profile::Lever& lever, int engines)
         draw->ChannelsSetCurrent(1);
         if (ui::ui_switch_cai("##on", m.enabled))
             mCtx.profiles.MarkChanged_cai();
-        ImGui::TimedTooltip::Text("%s", m.enabled ? "On: Smart Levers drives these engines from this lever."
+        ui::ui_tip_cai(m.enabled ? "On: Smart Levers drives these engines from this lever."
                                                   : "Off: kept in the profile, but not driven (X-Plane keeps them).");
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
@@ -329,7 +402,7 @@ void MappingsPage::ui_conflicts_cai(const profile::Profile& p, int engines)
 {
     // Engines driven by two levers: the last one wins - say so.
     for (profile::Kind kind : kDriveKinds) {
-        const levers::EngineOutputs out = levers::Compute_cai(p, kind, std::vector<float>(1000, 0.0f), engines);
+        const levers::EngineOutputs out = levers::Compute_cai(p, kind, std::vector<float>(1000, 0.0f), engines, mLayer);
         std::string twice;
         for (int e = 0; e < engines; ++e)
             if (out.drivers[static_cast<std::size_t>(e)] > 1)

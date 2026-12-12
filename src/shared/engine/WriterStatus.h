@@ -17,6 +17,10 @@ struct WriterStatus {
     std::array<bool, info::kMaxEngines>  mapped{};
     std::array<int, info::kMaxEngines>   drivers{};              // mappings on the engine (more than 1: a conflict)
     std::array<int, info::kMaxEngines>   heldPerSecond{};        // frames something else moved it, last second
+    std::array<bool, info::kMaxEngines>  pending{};              // after a shift: waits for the lever to meet `target`
+    std::array<float, info::kMaxEngines> target{};               // the cockpit lever's value to meet
+    std::array<bool, info::kMaxEngines>  frozen{};               // driven in another layer: kept where it was left
+    int                                  layer = 1;              // the layer written now
 };
 
 } // namespace sl::engine

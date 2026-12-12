@@ -102,7 +102,6 @@ jobs:
           sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip
 
       - uses: actions/checkout@v6
-
       - name: Extract XPSDK
         shell: bash
         run: |

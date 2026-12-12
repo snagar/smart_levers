@@ -26,6 +26,8 @@
 #include "shared/engine/EventRunner.h"
 #include "shared/engine/HandleWriter.h"
 #include "shared/engine/WriterStatus.h"
+#include "shared/levers/LeverMath.h"
+#include "shared/levers/Shift.h"
 #include "shared/profile/Profile.h"
 
 namespace sl::engine {
@@ -49,6 +51,10 @@ public:
     const WriterStatus& StatusOf_cai(profile::Kind kind) const;
     // The lever events (ticked and stopped with the levers).
     EventRunner& Events_cai() { return mEvents; }
+    // The shift layer (the commands move it; the writers follow it).
+    levers::Shift& Shift_cai() { return mShift; }
+    // The layer written now (inside the active profile's layers).
+    int Layer_cai() const { return mStatus.layer; }
 
 private:
     // Finds the datarefs (once).
@@ -69,6 +75,12 @@ private:
     HandleWriter                         mProp;                  // the prop handles (no override)
     HandleWriter                         mMixture;               // the mixture handles (no override)
     EventRunner                          mEvents;                // the lever events: commands
+    levers::Shift                        mShift;                 // the shift layer
+    const profile::Profile*              mShiftProfile = nullptr; // a new profile starts in layer 1
+    int                                  mLayer = 0;             // the layer written last frame (0: none yet)
+    std::array<levers::Pickup, info::kMaxEngines> mPickup{};     // after a shift: waits for the lever
+    std::array<float, info::kMaxEngines> mHold{};                // the value each throttle was left at
+    std::array<bool, info::kMaxEngines>  mHoldValid{};
 };
 
 } // namespace sl::engine

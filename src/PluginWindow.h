@@ -45,6 +45,8 @@ private:
     void ui_steps_cai();
     // The status line.
     void ui_status_cai();
+    // After a shift, the first cockpit lever waiting for pickup, as a status line ("" none).
+    std::string PickupHint_cai();
 
     PageContext         mCtx;
     Page                mPage = Page::Profiles;

@@ -83,3 +83,19 @@
   the zone, direction, mode and command are in its tooltip. The zone is centre - L .. centre + R in whole percent
   ([-] [nn] [+] for each; JSON `left` / `right`, an old `width` fills both). Set to lever is a crosshair icon.
   "sim/none/none" is the placeholder of a new event: valid, never run, shown as "-", not "done".
+
+## 0.1.31: shift layers
+
+- A profile has 1..4 layers (`layers`, default 1 = no shift). Each mapping has a `layer` (default 1); a lever
+  has one drive type per layer. Old profiles load as one layer.
+- Commands: smart_levers/shift/next, previous (round), layer_1..4, hold_1..4 (that layer while held, then
+  back). Dataref smart_levers/shift/layer (int, read-only). Always starts in layer 1 (plugin start, aircraft
+  load, another profile); a layer past the profile's goes back to 1. Core logic: shared/levers/Shift.
+- Leaving a layer: throttles it drove are held at their last value (the override stays on); prop / mixture
+  handles are simply not written, so they stay.
+- Pickup (`pickup`, default on): after a shift a cockpit lever is written again only once the hardware lever
+  comes within 2 % of it or crosses it; the status line says "Lever A: move to N % to pick up Mixture 1".
+  Off: cockpit levers jump to the hardware at once.
+- UI: a "L2/3" badge on the status line (click = next); Mappings: Layers [-][n][+], Pickup, "Edit layer"
+  buttons (the flying layer marked with a plane); Check live: the layer, waiting (pickup) and held (lock)
+  marks. Events fire in every layer.

@@ -15,6 +15,7 @@
 
 #include "SharedInfo.h"
 #include "shared/engine/WriterStatus.h"
+#include "shared/levers/LeverMath.h"
 #include "shared/profile/Profile.h"
 
 namespace sl::engine {
@@ -25,7 +26,8 @@ public:
     HandleWriter(profile::Kind kind, const char* dataref);
 
     // Every frame: writes the handles of `kind` from `profile` when `run`.
-    void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int engines);
+    // Only the mappings of shift `layer`; after a shift, pickup (when the profile asks for it).
+    void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int engines, int layer);
     // Stops writing (nothing to give back: there is no override). `why` goes to the log.
     void Release_cai(const char* why);
     // What Check live shows.
@@ -35,11 +37,18 @@ private:
     profile::Kind                        mKind;
     const char*                          mName;
     XPLMDataRef                          mRatio = nullptr;
+    // Prop only: a constant-speed prop's handle is the requested RPM - X-Plane recalculates prop_ratio from
+    // it every frame, so it is written too (from the aircraft's governor range).
+    XPLMDataRef                          mRpm = nullptr;         // sim/cockpit2/engine/actuators/prop_rotation_speed_rad_sec
+    XPLMDataRef                          mRpmMin = nullptr;      // sim/aircraft/controls/acf_RSC_mingov_prp
+    XPLMDataRef                          mRpmMax = nullptr;      // sim/aircraft/controls/acf_RSC_redline_prp
     WriterStatus                         mStatus;
     std::array<float, info::kMaxEngines> mLast{};
     bool                                 mWroteLast = false;
     std::array<int, info::kMaxEngines>   mHeldCount{};
     double                               mWindowStart = 0.0;
+    int                                  mLayer = 0;             // the layer written last frame (0: none yet)
+    std::array<levers::Pickup, info::kMaxEngines> mPickup{};
 };
 
 } // namespace sl::engine

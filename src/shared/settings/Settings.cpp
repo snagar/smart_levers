@@ -40,7 +40,8 @@ int WindowSettings::Width_cai() const
 int WindowSettings::Height_cai() const
 {
     const int step = std::clamp(sizeStep, 0, info::kMaxSizeSteps - 1);
-    return height[static_cast<std::size_t>(step)] > 0 ? height[static_cast<std::size_t>(step)] : info::WindowHeightFor_cai(step);
+    // Opens at least as tall as the default (a size saved by an older, shorter version grows to it).
+    return std::max(height[static_cast<std::size_t>(step)], info::WindowHeightFor_cai(step));
 }
 
 // Remembers the size for the current size step.

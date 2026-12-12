@@ -33,7 +33,19 @@ struct EngineOutputs {
 
 // The outputs of every enabled `kind` mapping in `profile`, from the raw axis values (`axes`, the whole
 // joystick_axis_values array). Engines past `engines` and levers whose axis is not in `axes` are left out.
-EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, const std::vector<float>& axes, int engines);
+// Only the mappings of shift `layer` count (a layer past the profile's layers counts as layer 1).
+EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, const std::vector<float>& axes, int engines,
+                          int layer = 1);
+
+// Pickup after a shift: a cockpit lever is written again only once the hardware lever meets its value -
+// within kPickupNear of it, or crossing it between two frames - so nothing jumps when the lever changes job.
+inline constexpr float kPickupNear = 0.02f;
+struct Pickup {
+    bool pending = false;       // waiting for the lever to meet the target
+    int  side = 0;              // which side of the target the lever was last frame (-1, 0 = not seen yet, +1)
+};
+// One frame: true when the lever (at `lever`) has picked up the cockpit lever (at `target`); then not pending.
+bool PickedUp_cai(Pickup& pickup, float lever, float target);
 
 // Add a lever: finds the axis the user moves. Start with the values now, feed every frame.
 class AxisLearner {

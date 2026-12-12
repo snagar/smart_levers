@@ -1,7 +1,8 @@
 // smart_levers - X-Plane plugin entry points
 //
 // Registers the commands smart_levers/toggle_main_window, smart_levers/pause_toggle and
-// smart_levers/vr/bring_window_to_me, with Plugins > Smart Levers menu items. A flight loop reads
+// smart_levers/vr/bring_window_to_me, with Plugins > Smart Levers menu items, and the shift commands
+// smart_levers/shift/next, previous, layer_1..4, hold_1..4 with the dataref smart_levers/shift/layer. A flight loop reads
 // the axes and writes the throttles every frame, so the levers work while the window is closed.
 // The XPlugin* names are required by X-Plane, so they keep their names.
 
@@ -11,12 +12,14 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "XPLMDefs.h"
 #include "XPLMDisplay.h"
 #include "XPLMMenus.h"
 #include "XPLMPlugin.h"
 #include "XPLMProcessing.h"
+#include "XPLMDataAccess.h"
 #include "XPLMUtilities.h"
 
 #include "fmt/format.h"
@@ -49,6 +52,16 @@ XPLMCommandRef                           gCmdBringWindow = nullptr;
 XPLMCommandRef                           gCmdPause = nullptr;
 XPLMCommandRef                           gCmdTextSize = nullptr;
 XPLMMenuID                               gMenu = nullptr;
+XPLMDataRef                              gLayerRef = nullptr;   // smart_levers/shift/layer (read-only)
+
+// The shift commands: refcon = what it does.
+enum ShiftAction : int { kShiftNext = 1, kShiftPrevious, kShiftLayer, kShiftHold };
+struct ShiftCommand {
+    XPLMCommandRef ref = nullptr;
+    int            action = 0;
+    int            layer = 0;      // kShiftLayer / kShiftHold: which layer
+};
+std::vector<ShiftCommand> gShiftCommands;   // made once, in XPluginStart; never moved after
 int                                      gReshowMain = 0;   // VR: frames until the window shows again
 
 // Pauses (true: the levers back to X-Plane) or resumes; saved in [run].
@@ -206,6 +219,57 @@ int CommandHandler_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void*)
     return 0;   // consumed
 }
 
+// The shift commands' handler: next / previous / a layer / hold a layer.
+int ShiftHandler_cai(XPLMCommandRef, XPLMCommandPhase phase, void* refcon)
+{
+    const auto* command = static_cast<const ShiftCommand*>(refcon);
+    if (!command || !gThrottles)
+        return 0;
+    const sl::profile::Profile* p = gProfiles ? gProfiles->Active_cai() : nullptr;
+    const int layers = p ? p->layers : 1;
+    sl::levers::Shift& shift = gThrottles->Shift_cai();
+    const int before = shift.Layer_cai();
+    if (phase == xplm_CommandBegin) {
+        switch (command->action) {
+            case kShiftNext:     shift.Next_cai(layers); break;
+            case kShiftPrevious: shift.Previous_cai(layers); break;
+            case kShiftLayer:    shift.Set_cai(command->layer, layers); break;
+            case kShiftHold:     shift.HoldBegin_cai(command->layer, layers); break;
+            default: break;
+        }
+    } else if (phase == xplm_CommandEnd && command->action == kShiftHold) {
+        shift.HoldEnd_cai(command->layer);
+    }
+    if (shift.Layer_cai() != before)
+        LOG_INFO("shift: layer {} of {}", shift.Layer_cai(), layers);
+    return 0;   // consumed
+}
+
+// smart_levers/shift/layer: the layer the levers drive now.
+int LayerDataref_cai(void*)
+{
+    return gThrottles ? gThrottles->Layer_cai() : 1;
+}
+
+// Makes the shift commands and the layer dataref.
+void RegisterShift_cai()
+{
+    gShiftCommands.reserve(2 + 2 * sl::profile::kMaxLayers);     // refcons point into it: no reallocation
+    auto lmbda_make = [](const std::string& name, const std::string& desc, int action, int layer) {
+        gShiftCommands.push_back(ShiftCommand{XPLMCreateCommand(name.c_str(), desc.c_str()), action, layer});
+        XPLMRegisterCommandHandler(gShiftCommands.back().ref, ShiftHandler_cai, 1, &gShiftCommands.back());
+    };
+    lmbda_make("smart_levers/shift/next", "Smart Levers: next shift layer (round)", kShiftNext, 0);
+    lmbda_make("smart_levers/shift/previous", "Smart Levers: previous shift layer (round)", kShiftPrevious, 0);
+    for (int l = 1; l <= sl::profile::kMaxLayers; ++l)
+        lmbda_make(fmt::format("smart_levers/shift/layer_{}", l), fmt::format("Smart Levers: shift to layer {}", l), kShiftLayer, l);
+    for (int l = 1; l <= sl::profile::kMaxLayers; ++l)
+        lmbda_make(fmt::format("smart_levers/shift/hold_{}", l),
+                   fmt::format("Smart Levers: layer {} while held, then back", l), kShiftHold, l);
+    gLayerRef = XPLMRegisterDataAccessor("smart_levers/shift/layer", xplmType_Int, 0, LayerDataref_cai, nullptr, nullptr, nullptr,
+                                         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+}
+
 // Keeps the window usable when X-Plane enters / leaves VR.
 void FollowVr_cai(int msg)
 {
@@ -269,6 +333,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
     XPLMRegisterCommandHandler(gCmdPause, CommandHandler_cai, 1, nullptr);
     gCmdTextSize = XPLMCreateCommand(sl::info::kCmdTextSize.data(), sl::info::kCmdTextSizeDesc.data());
     XPLMRegisterCommandHandler(gCmdTextSize, CommandHandler_cai, 1, nullptr);
+    RegisterShift_cai();
 
     const int slot = XPLMAppendMenuItem(XPLMFindPluginsMenu(), sl::info::kPluginName.data(), nullptr, 0);
     gMenu = XPLMCreateMenu(sl::info::kPluginName.data(), XPLMFindPluginsMenu(), slot, nullptr, nullptr);
@@ -288,6 +353,13 @@ PLUGIN_API void XPluginStop(void)
             XPLMUnregisterCommandHandler(*cmd, CommandHandler_cai, 1, nullptr);
             *cmd = nullptr;
         }
+    }
+    for (ShiftCommand& command : gShiftCommands)
+        XPLMUnregisterCommandHandler(command.ref, ShiftHandler_cai, 1, &command);
+    gShiftCommands.clear();
+    if (gLayerRef) {
+        XPLMUnregisterDataAccessor(gLayerRef);
+        gLayerRef = nullptr;
     }
     if (gMenu) {
         XPLMDestroyMenu(gMenu);
@@ -334,8 +406,10 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int msg, void* param)
         case XPLM_MSG_PLANE_LOADED:
             // param is the plane index; 0 = the user's aircraft.
             if (reinterpret_cast<intptr_t>(param) == 0 && gProfiles) {
-                if (gThrottles)
+                if (gThrottles) {
                     gThrottles->Release_cai("an aircraft was loaded");
+                    gThrottles->Shift_cai().Reset_cai();     // a new flight starts in layer 1
+                }
                 ReadAircraft_cai();
             }
             break;

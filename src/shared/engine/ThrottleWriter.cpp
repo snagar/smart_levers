@@ -74,7 +74,12 @@ void ThrottleWriter::Release_cai(const char* why)
     mStatus.overrideWasOn = false;
     mWroteLast = false;
     mStatus.mapped.fill(false);
+    mStatus.pending.fill(false);
+    mStatus.frozen.fill(false);
     mStatus.heldPerSecond.fill(0);
+    mHoldValid.fill(false);
+    mLayer = 0;
+    mPickup.fill(levers::Pickup{});
     LOG_INFO("throttles given back to X-Plane ({}), override_throttles back to {}", why, mOverrideBefore);
 }
 
@@ -84,12 +89,42 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
     Find_cai();
     const int engines = Engines_cai();
     mStatus.engines = engines;
-    mProp.Tick_cai(profile, axes, run, engines);
-    mMixture.Tick_cai(profile, axes, run, engines);
+    // The shift layer: a new profile starts in layer 1; fewer layers than the layer: back to 1.
+    if (profile != mShiftProfile) {
+        mShift.Reset_cai();
+        mShiftProfile = profile;
+    }
+    mShift.Clamp_cai(profile ? profile->layers : 1);
+    const int layer = mShift.Layer_cai();
+    mStatus.layer = layer;
+    mProp.Tick_cai(profile, axes, run, engines, layer);
+    mMixture.Tick_cai(profile, axes, run, engines, layer);
     mEvents.Tick_cai(profile, axes, run);
     const levers::EngineOutputs out =
-        profile ? levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines) : levers::EngineOutputs{};
-    if (!run || !out.any || !mStatus.available) {
+        profile ? levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines, layer) : levers::EngineOutputs{};
+    // Throttles driven in another layer: kept at the value they were left at (the override is on).
+    std::array<bool, info::kMaxEngines> other{};
+    bool anyOther = false;
+    if (profile)
+        for (int l = 1; l <= profile->layers; ++l)
+            if (l != layer) {
+                const levers::EngineOutputs o = levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines, l);
+                for (int i = 0; i < engines; ++i) {
+                    const std::size_t e = static_cast<std::size_t>(i);
+                    if (o.mapped[e] && !out.mapped[e]) {
+                        other[e] = true;
+                        anyOther = true;
+                    }
+                }
+            }
+    // A shift: every throttle waits for its lever (pickup), unless the profile jumps at once.
+    if (layer != mLayer) {
+        if (mLayer != 0 && profile && profile->pickup)
+            for (levers::Pickup& p : mPickup)
+                p = levers::Pickup{true, 0};
+        mLayer = layer;
+    }
+    if (!run || !(out.any || anyOther) || !mStatus.available) {
         const char* why = !run ? "paused or not confirmed" : !out.any ? "no throttle mapping on" : "datarefs missing";
         if (mStatus.taking) {                              // the throttles only: the handles decide for themselves
             XPLMSetDatai(mOverride, mOverrideBefore);
@@ -97,7 +132,12 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
             mStatus.overrideWasOn = false;
             mWroteLast = false;
             mStatus.mapped.fill(false);
+            mStatus.pending.fill(false);
+            mStatus.frozen.fill(false);
             mStatus.heldPerSecond.fill(0);
+            mHoldValid.fill(false);
+            mLayer = 0;
+            mPickup.fill(levers::Pickup{});
             LOG_INFO("throttles given back to X-Plane ({}), override_throttles back to {}", why, mOverrideBefore);
         }
         return;
@@ -138,17 +178,33 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
         mHeldCount.fill(0);
         mWindowStart = now;
     }
-    // Mapped engines: the lever. The others: their cockpit lever.
+    // Mapped engines: the lever (after pickup). Driven in another layer: held where left. The others: their cockpit lever.
+    std::array<bool, info::kMaxEngines> write{};
     for (int i = 0; i < engines; ++i) {
         const std::size_t e = static_cast<std::size_t>(i);
         mStatus.mapped[e] = out.mapped[e];
         mStatus.drivers[e] = out.drivers[e];
-        if (out.mapped[e]) {
+        mStatus.pending[e] = false;
+        mStatus.frozen[e] = false;
+        const float left = mHoldValid[e] ? mHold[e] : ratio[e];
+        if (out.mapped[e] && levers::PickedUp_cai(mPickup[e], out.value[e], left)) {
             use[e] = out.value[e];
             ratio[e] = out.value[e];
+            mHold[e] = out.value[e];
+            mHoldValid[e] = true;
+        } else if (out.mapped[e] || other[e]) {
+            use[e] = left;                              // waiting for pickup, or driven in another layer
+            ratio[e] = left;
+            mHold[e] = left;
+            mHoldValid[e] = true;
+            mStatus.pending[e] = out.mapped[e];
+            mStatus.target[e] = left;
+            mStatus.frozen[e] = other[e];
+            mStatus.mapped[e] = false;
         } else {
             use[e] = ratio[e];
         }
+        write[e] = out.mapped[e] || other[e];
         mStatus.written[e] = use[e];
     }
     for (int i = engines; i < info::kMaxEngines; ++i)
@@ -156,12 +212,12 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
     XPLMSetDatavf(mThrottleUse, use.data(), 0, engines);
     // The cockpit levers: only the mapped ones (one call per run of mapped engines).
     for (int i = 0; i < engines;) {
-        if (!out.mapped[static_cast<std::size_t>(i)]) {
+        if (!write[static_cast<std::size_t>(i)]) {
             ++i;
             continue;
         }
         int j = i;
-        while (j < engines && out.mapped[static_cast<std::size_t>(j)])
+        while (j < engines && write[static_cast<std::size_t>(j)])
             ++j;
         XPLMSetDatavf(mThrottleRatio, ratio.data() + i, i, j - i);
         i = j;

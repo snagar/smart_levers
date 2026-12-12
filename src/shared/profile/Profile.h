@@ -37,6 +37,7 @@ struct Mapping {
     Kind             kind = Kind::Throttle;
     std::vector<int> engines;               // 1-based, sorted, no duplicates
     Target           target;
+    int              layer = 1;             // the shift layer it works in (1..kMaxLayers)
 };
 
 // A physical lever: one joystick axis.
@@ -55,6 +56,7 @@ struct Lever {
 enum class Direction { Forward, Backward, Either };
 enum class FireMode { Once, Repeat, Hold };
 inline constexpr int kMaxEventsPerLever = 6;
+inline constexpr int kMaxLayers = 4;           // shift layers in a profile
 
 struct Event {
     bool        enabled = true;
@@ -79,6 +81,8 @@ struct UsedIn {
 struct Profile {
     int                   format = 1;
     std::string           name;
+    int                   layers = 1;       // shift layers, 1..kMaxLayers (1: no shift)
+    bool                  pickup = true;    // after a shift, a cockpit lever waits until the hardware lever meets it
     int                   nextLeverId = 1;  // the number of the next "L<n>"
     std::vector<UsedIn>   usedIn;
     std::vector<Lever>    levers;

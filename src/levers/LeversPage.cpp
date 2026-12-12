@@ -328,10 +328,10 @@ void LeversPage::ui_action_line_cai(profile::Profile& p, int best)
         }
     }
     if (lever && lever->axis >= 0 && best >= 0 && !bound)
-        ImGui::TimedTooltip::Text("%s", fmt::format("{} leaves axis {} and takes axis {} (its mappings stay).", lever->name,
+        ui::ui_tip_cai(fmt::format("{} leaves axis {} and takes axis {} (its mappings stay).", lever->name,
                                                     lever->axis, best).c_str());
     if (bound)
-        ImGui::TimedTooltip::Text("%s", "This axis is bound in X-Plane's joystick settings: X-Plane and Smart Levers would fight over "
+        ui::ui_tip_cai("This axis is bound in X-Plane's joystick settings: X-Plane and Smart Levers would fight over "
                                         "it. Click twice to use it anyway, or set it to none in X-Plane first.");
 }
 
@@ -415,7 +415,7 @@ void LeversPage::ui_lever_header_cai(profile::Profile& p, profile::Lever& lever,
             Restart_cai();
             return;
         }
-        ImGui::TimedTooltip::Text("%s", "Detach: take this axis away from the lever (it keeps its mappings).");
+        ui::ui_tip_cai("Detach: take this axis away from the lever (it keeps its mappings).");
         ImGui::SameLine(0.0f, 2.0f);
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(ui::theme::kChangedText, ICON_FA_EXCLAMATION_TRIANGLE);

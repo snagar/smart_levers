@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include "IconsFontAwesome5.h"
+#include "extensions/TimedTooltip/imgui_tooltip_ext.h"
 #include "imgui_internal.h"                     // PushItemFlag: a (?) marker works in a disabled block
 
 namespace sl::ui {
@@ -660,6 +661,14 @@ void ui_profile_line_cai(const std::string& profile, const std::string& text)
     ImGui::TextDisabled("-");
     ImGui::SameLine();
     ui_text_ellipsis_cai(text, ImGui::GetContentRegionAvail().x);
+}
+
+// A timed tooltip on the last item that stays long enough to read.
+void ui_tip_cai(const std::string& text)
+{
+    ImGui::TimedTooltip::TooltipConfig tip;
+    tip.max_display_cycles = std::max(600, 300 + static_cast<int>(text.size()) * 8);   // frames
+    ImGui::TimedTooltip::Text(&tip, "%s", text.c_str());
 }
 
 } // namespace sl::ui

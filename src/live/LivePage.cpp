@@ -33,11 +33,11 @@ const char* KindPlural_cai(profile::Kind kind)
     return kind == profile::Kind::Prop ? "props" : kind == profile::Kind::Mixture ? "mixtures" : "throttles";
 }
 
-// The lever's drive (throttle, prop or mixture), nullptr = none.
-const profile::Mapping* Drive_cai(const profile::Lever& lever)
+// The lever's drive (throttle, prop or mixture) in shift `layer`, nullptr = none.
+const profile::Mapping* Drive_cai(const profile::Lever& lever, int layer)
 {
     for (const profile::Mapping& m : lever.mappings)
-        if (m.kind == profile::Kind::Throttle || m.kind == profile::Kind::Prop || m.kind == profile::Kind::Mixture)
+        if ((m.kind == profile::Kind::Throttle || m.kind == profile::Kind::Prop || m.kind == profile::Kind::Mixture) && m.layer == layer)
             return &m;
     return nullptr;
 }
@@ -68,7 +68,10 @@ LivePage::LivePage(PageContext& context) : mCtx(context)
 void LivePage::ui_draw_cai()
 {
     if (const profile::Profile* p = mCtx.profiles.Active_cai())
-        ui::ui_profile_line_cai(p->name, "Move each lever: its engines should follow here and in the cockpit.");
+        ui::ui_profile_line_cai(p->name, p->layers > 1 ? fmt::format("Layer {} of {}: move each lever, its engines should follow "
+                                                                     "here and in the cockpit.",
+                                                                     mCtx.throttles.Layer_cai(), p->layers)
+                                                       : std::string("Move each lever: its engines should follow here and in the cockpit."));
     const float leftW = std::max(ui::Px_cai(170.0f), ImGui::GetContentRegionAvail().x * 0.30f);
     ImGui::BeginChild("##liveLeft", ImVec2(leftW, 0.0f), ImGuiChildFlags_Borders);
     ui_levers_cai();
@@ -98,7 +101,7 @@ void LivePage::ui_levers_cai()
             if (lever.axis < 0)
                 continue;                                     // detached: drives nothing
             const float raw = lever.axis < static_cast<int>(axes.size()) ? axes[static_cast<std::size_t>(lever.axis)] : 0.0f;
-            const profile::Mapping* drive = Drive_cai(lever);
+            const profile::Mapping* drive = Drive_cai(lever, mCtx.throttles.Layer_cai());
             ui::ui_text_ellipsis_cai(lever.name, ImGui::GetContentRegionAvail().x);
             ui::ui_text_ellipsis_cai(drive ? fmt::format("{}{} - {}", KindTitle_cai(drive->kind), drive->enabled ? "" : " (off)",
                                                          Engines_cai(drive->engines))
@@ -136,7 +139,7 @@ void LivePage::ui_engines_cai()
     std::vector<profile::Kind> order;
     if (const profile::Profile* p = mCtx.profiles.Active_cai())
         for (const profile::Lever& lever : p->levers)
-            if (const profile::Mapping* drive = lever.axis >= 0 ? Drive_cai(lever) : nullptr;
+            if (const profile::Mapping* drive = lever.axis >= 0 ? Drive_cai(lever, mCtx.throttles.Layer_cai()) : nullptr;
                 drive && std::find(order.begin(), order.end(), drive->kind) == order.end())
                 order.push_back(drive->kind);
     for (profile::Kind kind : kKinds)
@@ -168,7 +171,9 @@ bool LivePage::ui_group_cai(profile::Kind kind, bool first)
                                ICON_FA_EXCLAMATION_TRIANGLE " N: something else moved it back N times in the last second - "
                                "the aircraft's own plugin, or an axis still bound in X-Plane;\n"
                                ICON_FA_EXCLAMATION_TRIANGLE " 2: two levers drive this engine (the last one wins);\n"
-                               "- : no lever drives it, X-Plane keeps it.\n"
+                               "- : no lever drives it, X-Plane keeps it;\n"
+                               ICON_FA_ARROWS_ALT_H " : after a shift, it waits until your lever meets it (pickup);\n"
+                               ICON_FA_LOCK " : driven in another shift layer, held where it was left.\n"
                                "Hover a bar to see which lever drives it.\n\n"
                                "Throttles use X-Plane's throttle override; prop and mixture write the cockpit handles.");
     }
@@ -197,21 +202,29 @@ bool LivePage::ui_group_cai(profile::Kind kind, bool first)
             const float barW = std::max(ui::Px_cai(30.0f), ImGui::GetContentRegionAvail().x - stateW - gap);
             const bool isHeld = mapped && status.heldPerSecond[e] > 0;
             held = held || isHeld;
-            ui::ui_bar_cai(value, barW, !mapped ? ui::theme::kButtonOff : isHeld ? ui::theme::kChanged : ui::theme::kSaved, -1.0f,
-                           barW > ui::Px_cai(50.0f));
+            const bool pending = status.pending[e], frozen = status.frozen[e];
+            ui::ui_bar_cai(value, barW, pending ? ui::theme::kChanged : !mapped ? ui::theme::kButtonOff : isHeld ? ui::theme::kChanged : ui::theme::kSaved,
+                           -1.0f, barW > ui::Px_cai(50.0f));
             if (ImGui::IsItemHovered() && p) {
                 std::string by;
                 for (const profile::Lever& lever : p->levers) {
-                    const profile::Mapping* drive = Drive_cai(lever);
+                    const profile::Mapping* drive = Drive_cai(lever, mCtx.throttles.Layer_cai());
                     if (lever.axis >= 0 && drive && drive->enabled && drive->kind == kind
                         && std::find(drive->engines.begin(), drive->engines.end(), i + 1) != drive->engines.end())
                         by += fmt::format("{}{}", by.empty() ? "" : ", ", lever.name);
                 }
                 ImGui::SetTooltip("%s %d: %s", KindTitle_cai(kind), i + 1,
-                                  by.empty() ? "no lever, X-Plane keeps it" : fmt::format("{} > {:.0f} %", by, value * 100.0f).c_str());
+                                  pending  ? fmt::format("waits at {:.0f} % until {} meets it (pickup)", value * 100.0f, by).c_str()
+                                  : frozen ? fmt::format("held at {:.0f} %: driven in another layer", value * 100.0f).c_str()
+                                  : by.empty() ? "no lever, X-Plane keeps it"
+                                               : fmt::format("{} > {:.0f} %", by, value * 100.0f).c_str());
             }
             ImGui::SameLine();
-            if (!mapped)
+            if (pending)
+                ImGui::TextColored(ui::theme::kChangedText, ICON_FA_ARROWS_ALT_H);
+            else if (frozen)
+                ImGui::TextDisabled(ICON_FA_LOCK);
+            else if (!mapped)
                 ImGui::TextDisabled("-");
             else if (isHeld)
                 ImGui::TextColored(ui::theme::kChangedText, ICON_FA_EXCLAMATION_TRIANGLE " %d", status.heldPerSecond[e]);

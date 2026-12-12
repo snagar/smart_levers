@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.1";     // change before a release
-inline constexpr std::string_view kBuild        = "30";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "32";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
@@ -49,7 +49,7 @@ inline constexpr int            kLogKeptCopies      = 2;                    // <
 // The defaults only: [window] width / height in smart_levers.ini override them (for testing
 // sizes), and the size the user resizes to is saved there. 2D and VR use the same size.
 inline constexpr int kWindowWidth     = 646;    // 2/3 of Shared Cockpit's 880 x 560, + 10 %
-inline constexpr int kWindowHeight    = 450;
+inline constexpr int kWindowHeight    = 480;    // 0.1.32: +30 for the shift layers
 inline constexpr int kWindowMinWidth  = 480;    // the user may resize between these
 inline constexpr int kWindowMinHeight = 320;
 inline constexpr int kWindowMaxWidth  = 1600;

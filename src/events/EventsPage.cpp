@@ -264,7 +264,7 @@ void EventsPage::ui_levers_cai(profile::Profile& p)
         mCtx.profiles.MarkChanged_cai();
         mCtx.Say_cai(fmt::format("New event on {} at {:.0f} %: pick its command", lever->name, e.centre * 100.0f));
     }
-    ImGui::TimedTooltip::Text("%s", lever && !room ? "6 events is the most per lever."
+    ui::ui_tip_cai(lever && !room ? "6 events is the most per lever."
                                                    : "A new event on the picked lever, at its position now (a point: give it L / R "
                                                      "if you want a zone).");
 }
@@ -282,7 +282,7 @@ bool EventsPage::ui_title_cai(profile::Profile& p, const profile::Lever& lever, 
     ImGui::SameLine();
     if (ui::ui_switch_cai("##on", e.enabled))
         mCtx.profiles.MarkChanged_cai();
-    ImGui::TimedTooltip::Text("%s", e.enabled ? "On: this event fires." : "Off: kept, but does not fire.");
+    ui::ui_tip_cai(e.enabled ? "On: this event fires." : "Off: kept, but does not fire.");
     const float icon = ImGui::GetFrameHeight();
     ImGui::SameLine(ImGui::GetContentRegionMax().x - icon);
     if (ui::ui_square_icon_button_cai("##delete", mConfirmDelete ? ICON_FA_CHECK : ICON_FA_TRASH, icon, true,
@@ -300,7 +300,7 @@ bool EventsPage::ui_title_cai(profile::Profile& p, const profile::Lever& lever, 
             return false;
         }
     }
-    ImGui::TimedTooltip::Text("%s", mConfirmDelete ? "Click again to delete this event." : "Delete this event (click twice).");
+    ui::ui_tip_cai(mConfirmDelete ? "Click again to delete this event." : "Delete this event (click twice).");
     return true;
 }
 
@@ -443,7 +443,7 @@ void EventsPage::ui_editor_cai(profile::Profile& p, profile::Event& event, const
         event.centre = static_cast<float>(centre) / 100.0f;
         changed = true;
     }
-    ImGui::TimedTooltip::Text("%s", lever.axis >= 0 ? "The event's centre moves to the lever's position now."
+    ui::ui_tip_cai(lever.axis >= 0 ? "The event's centre moves to the lever's position now."
                                                     : "The lever has no axis.");
     // The numbers: L and R never past the ends of the travel.
     ImGui::AlignTextToFramePadding();
@@ -584,7 +584,7 @@ void EventsPage::ui_command_line_cai(profile::Profile& p, profile::Event& event)
         XPLMCommandOnce(mCtx.throttles.Events_cai().Find_cai(event.command));
         mCtx.Say_cai(fmt::format("Test: {} sent once", event.command));
     }
-    ImGui::TimedTooltip::Text("%s", "Run the command once now, to see what it does.");
+    ui::ui_tip_cai("Run the command once now, to see what it does.");
     (void)p;
 }
 

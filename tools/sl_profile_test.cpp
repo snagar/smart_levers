@@ -17,6 +17,7 @@
 #include "shared/events/CommandList.h"
 #include "shared/events/EventLogic.h"
 #include "shared/levers/LeverMath.h"
+#include "shared/levers/Shift.h"
 #include "shared/log/Log.h"
 #include "shared/profile/ProfileStore.h"
 #include "shared/settings/Settings.h"
@@ -202,7 +203,7 @@ void TestSettings_cai()
     Check_cai(back.window.width[0] == 700 && back.window.height[0] == 400 && back.activeProfile == s.activeProfile && back.paused &&
                   back.logLevel == 1,
               "ini: read back");
-    Check_cai(back.window.sizeStep == 1 && back.window.Width_cai() == 780 && back.window.Height_cai() == 460,
+    Check_cai(back.window.sizeStep == 1 && back.window.Width_cai() == 780 && back.window.Height_cai() == 538,   // 460 saved: opens at least default tall
               "ini: the larger size and its own window size");
     sl::settings::Settings tiny;
     tiny.FromText_cai("[window]\nwidth=10\nheight=99999\n");
@@ -213,8 +214,8 @@ void TestSettings_cai()
               "ini: default size when nothing is saved");
     fresh.window.sizeStep = 1;
     Check_cai(fresh.window.Width_cai() == sl::info::WindowWidthFor_cai(1) && sl::info::WindowWidthFor_cai(1) == 724 &&
-                  sl::info::WindowHeightFor_cai(1) == 504,
-              "ini: larger = +12 % (724 x 504)");
+                  sl::info::WindowHeightFor_cai(1) == 538,
+              "ini: larger = +12 % (724 x 538)");
     Check_cai(fresh.window.Remember_cai(800, 520) && !fresh.window.Remember_cai(800, 520) && fresh.window.width[0] == 0,
               "ini: each size remembers its own window size");
     sl::settings::Settings unknown;
@@ -323,6 +324,56 @@ void TestEvents_cai()
     Check_cai(list.Tree_cai("").children.size() == 2, "commands: no filter, every top folder");
 }
 
+// Shift layers: which mappings count, and pickup after a shift.
+void TestLayers_cai()
+{
+    using namespace sl::levers;
+    using sl::profile::Kind;
+    sl::profile::Profile p;
+    p.name = "ATR";
+    p.layers = 2;
+    sl::profile::Lever l;
+    l.id = "L1";
+    l.axis = 0;
+    l.mappings.push_back(sl::profile::Mapping{true, Kind::Throttle, {1}, {}, 1});
+    l.mappings.push_back(sl::profile::Mapping{true, Kind::Mixture, {1}, {}, 2});
+    p.levers.push_back(l);
+    const std::vector<float> axes{0.7f};
+    Check_cai(Compute_cai(p, Kind::Throttle, axes, 2, 1).mapped[0] && !Compute_cai(p, Kind::Mixture, axes, 2, 1).any,
+              "layers: layer 1 drives the throttle only");
+    Check_cai(!Compute_cai(p, Kind::Throttle, axes, 2, 2).any && Compute_cai(p, Kind::Mixture, axes, 2, 2).mapped[0],
+              "layers: layer 2 drives the mixture only");
+    Check_cai(Compute_cai(p, Kind::Throttle, axes, 2, 3).mapped[0], "layers: a layer past the profile's counts as layer 1");
+    Pickup up{true, 0};
+    Check_cai(!PickedUp_cai(up, 0.8f, 0.3f) && up.pending, "pickup: far from the target, not yet");
+    Check_cai(!PickedUp_cai(up, 0.6f, 0.3f), "pickup: closer, same side, not yet");
+    Check_cai(PickedUp_cai(up, 0.1f, 0.3f) && !up.pending, "pickup: crossing the target picks it up");
+    Pickup near{true, 0};
+    Check_cai(PickedUp_cai(near, 0.31f, 0.3f), "pickup: within 2 % picks it up");
+    Shift sh;
+    sh.Next_cai(3);
+    sh.Next_cai(3);
+    const int third = sh.Layer_cai();
+    sh.Next_cai(3);
+    Check_cai(third == 3 && sh.Layer_cai() == 1, "shift: next cycles 1 > 2 > 3 > 1");
+    sh.Previous_cai(3);
+    Check_cai(sh.Layer_cai() == 3, "shift: previous goes round the other way");
+    sh.Set_cai(2, 3);
+    sh.HoldBegin_cai(3, 3);
+    const int held = sh.Layer_cai();
+    sh.HoldEnd_cai(3);
+    Check_cai(held == 3 && sh.Layer_cai() == 2, "shift: hold is that layer while held, then back");
+    sh.Set_cai(4, 3);
+    Check_cai(sh.Layer_cai() == 2, "shift: a layer past the profile's is ignored");
+    sh.Clamp_cai(1);
+    Check_cai(sh.Layer_cai() == 1, "shift: fewer layers: back to 1");
+    sl::profile::Profile back;
+    std::string error;
+    Check_cai(sl::profile::ProfileStore::FromJson_cai(sl::profile::ProfileStore::ToJson_cai(p), back, error) && back.layers == 2
+                  && back.levers[0].mappings[1].layer == 2 && back.pickup,
+              "layers: saved and read back");
+}
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
@@ -338,6 +389,7 @@ int main(int argc, char** argv)
     TestProfiles_cai(out / "profiles");
     TestSettings_cai();
     TestEvents_cai();
+    TestLayers_cai();
 
     sl::log::Shutdown_cai();
     std::filesystem::remove_all(out, ec);

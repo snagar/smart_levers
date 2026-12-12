@@ -128,6 +128,31 @@ void PluginWindow::ui_steps_cai()
 }
 
 // The status line: running or paused, and the last message.
+// After a shift, the first cockpit lever waiting for pickup: "Lever A: move to 100 % to pick up Mixture 1" ("" none).
+std::string PluginWindow::PickupHint_cai()
+{
+    const profile::Profile* p = mCtx.profiles.Active_cai();
+    if (!p)
+        return {};
+    const int layer = mCtx.throttles.Layer_cai();
+    for (profile::Kind kind : {profile::Kind::Throttle, profile::Kind::Prop, profile::Kind::Mixture}) {
+        const engine::WriterStatus& st = mCtx.throttles.StatusOf_cai(kind);
+        for (int e = 0; e < st.engines; ++e) {
+            if (!st.pending[static_cast<std::size_t>(e)])
+                continue;
+            for (const profile::Lever& lever : p->levers)
+                for (const profile::Mapping& m : lever.mappings)
+                    if (m.enabled && m.layer == layer && m.kind == kind
+                        && std::find(m.engines.begin(), m.engines.end(), e + 1) != m.engines.end())
+                        return fmt::format("{}: move to {:.0f} % to pick up {} {}", lever.name,
+                                           st.target[static_cast<std::size_t>(e)] * 100.0f,
+                                           kind == profile::Kind::Prop ? "Prop" : kind == profile::Kind::Mixture ? "Mixture" : "Throttle",
+                                           e + 1);
+        }
+    }
+    return {};
+}
+
 void PluginWindow::ui_status_cai()
 {
     const engine::ThrottleStatus& status = mCtx.throttles.Status_cai();
@@ -145,12 +170,29 @@ void PluginWindow::ui_status_cai()
     const char* sizeLabel = last ? "A-##size" : "A+##size";
     const float sizeW = ImGui::CalcTextSize("A+").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const float lineEnd = ImGui::GetContentRegionMax().x;
-    const float textW = std::max(40.0f, lineEnd - ImGui::GetCursorPosX() - sizeW - ImGui::GetStyle().ItemSpacing.x);
+    // The shift layer badge (profiles with 2+ layers): "L2/3"; a click = the next layer.
+    const profile::Profile* active = mCtx.profiles.Active_cai();
+    const int layers = active ? active->layers : 1;
+    const std::string layerLabel = fmt::format(ICON_FA_LAYER_GROUP " L{}/{}##layer", mCtx.throttles.Layer_cai(), layers);
+    const bool showLayer = mPage == Page::Mappings || mPage == Page::Live || mPage == Page::Events;   // from Mappings on
+    const float layerW = layers > 1 && showLayer ? ImGui::CalcTextSize(ICON_FA_LAYER_GROUP " L4/4").x + ImGui::GetStyle().FramePadding.x * 2.0f
+                                          + ImGui::GetStyle().ItemSpacing.x
+                                    : 0.0f;
+    const float textW = std::max(40.0f, lineEnd - ImGui::GetCursorPosX() - sizeW - layerW - ImGui::GetStyle().ItemSpacing.x);
     const float textX = ImGui::GetCursorPosX();
+    if (layers > 1 && showLayer) {
+        ImGui::SetCursorPosX(lineEnd - sizeW - layerW);
+        if (ui::ui_color_button_cai(layerLabel.c_str(), ImVec2(layerW - ImGui::GetStyle().ItemSpacing.x, 0), ui::theme::kChanged))
+            mCtx.throttles.Shift_cai().Next_cai(layers);
+        ui::ui_tip_cai(fmt::format("Shift layer {} of {}: the levers drive this layer's mappings. Click, or the command "
+                                  "smart_levers/shift/next, for the next layer.",
+                                  mCtx.throttles.Layer_cai(), layers));
+        ImGui::SameLine();
+    }
     ImGui::SetCursorPosX(lineEnd - sizeW);
     if (ui::ui_button_cai(sizeLabel, ImVec2(sizeW, 0)) && mCtx.setSizeStep)
         mCtx.setSizeStep(last ? 0 : mCtx.settings.window.sizeStep + 1);
-    ImGui::TimedTooltip::Text("%s", last ? "Default window and text" : "Larger window and text");
+    ui::ui_tip_cai(last ? "Default window and text" : "Larger window and text");
     ImGui::SameLine(textX);
     ImGui::AlignTextToFramePadding();
     if (mCtx.message != mShownMessage) {               // a new message: shown for 8 seconds
@@ -171,6 +213,11 @@ void PluginWindow::ui_status_cai()
         line = fmt::format("Updating: \"{}\"{}{}", p->name, mCtx.profiles.Changed_cai() ? " - unsaved changes" : "",
                            paused ? " (paused)" : "");
         ui::ui_text_ellipsis_cai(line, textW, mCtx.profiles.Changed_cai() ? &ui::theme::kChangedText : &ui::theme::kSavedText);
+        return;
+    }
+    const std::string pickup = PickupHint_cai();
+    if (!paused && !pickup.empty()) {
+        ui::ui_text_ellipsis_cai(pickup, textW, &ui::theme::kChangedText);
         return;
     }
     if (paused)

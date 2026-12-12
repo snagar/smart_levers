@@ -150,11 +150,11 @@ void ProfilesPage::ui_list_cai()
     const float w = ui::ui_fill_width_cai(2);
     if (ui::ui_button_cai(ICON_FA_PLUS " New", ImVec2(w, 0), !mCtx.updating || !mCtx.profiles.Changed_cai()))
         BeginName_cai(NameMode::New);
-    ImGui::TimedTooltip::Text("%s", "A new, empty profile; it opens in update mode on this aircraft.");
+    ui::ui_tip_cai("A new, empty profile; it opens in update mode on this aircraft.");
     ImGui::SameLine();
     if (ui::ui_button_cai(ICON_FA_COPY " Duplicate", ImVec2(w, 0), mPicked >= 0))
         BeginName_cai(NameMode::Duplicate);
-    ImGui::TimedTooltip::Text("%s", "A copy of the picked profile with its levers and mappings (not in update mode).");
+    ui::ui_tip_cai("A copy of the picked profile with its levers and mappings (not in update mode).");
     // Donate and About: always in view.
     ui::ui_donate_button_cai("profiles", ImVec2(0, 0), true);
     // ImGui::SameLine(); // saar
@@ -188,7 +188,7 @@ void ProfilesPage::ui_details_cai()
     ImGui::SameLine(ImGui::GetContentRegionMax().x - icon * 2.0f - 4.0f);
     if (ui::ui_square_icon_button_cai("##rename", ICON_FA_PEN, icon))
         BeginName_cai(NameMode::Rename);
-    ImGui::TimedTooltip::Text("%s", "Rename this profile (the name field opens under the list).");
+    ui::ui_tip_cai("Rename this profile (the name field opens under the list).");
     ImGui::SameLine(0.0f, 4.0f);
     const bool canDelete = !updatingThis;
     if (ui::ui_square_icon_button_cai("##delete", mConfirmDelete ? ICON_FA_CHECK : ICON_FA_TRASH, icon, canDelete,
@@ -208,7 +208,7 @@ void ProfilesPage::ui_details_cai()
             return;
         }
     }
-    ImGui::TimedTooltip::Text("%s", !canDelete ? "Exit update first to delete this profile."
+    ui::ui_tip_cai(!canDelete ? "Exit update first to delete this profile."
                                     : mConfirmDelete ? "Click again to delete it, with its file."
                                                      : "Delete this profile (click twice).");
     // Update / Exit update.
@@ -236,19 +236,19 @@ void ProfilesPage::ui_details_cai()
                 mCtx.Say_cai(fmt::format("\"{}\" released: no profile in use, the levers are X-Plane's", name));
                 return;
             }
-            ImGui::TimedTooltip::Text("%s", "No profile drives the levers any more: everything goes back to X-Plane. Activate "
+            ui::ui_tip_cai("No profile drives the levers any more: everything goes back to X-Plane. Activate "
                                             "a profile to use one again.");
         } else {
             if (ui::ui_color_button_cai(ICON_FA_PLAY " Activate", ImVec2(half, 0), ui::theme::kSaved, hasAircraft))
                 Activate_cai(mPicked);
-            ImGui::TimedTooltip::Text("%s", hasAircraft ? "Make this the profile in use on this aircraft, without editing it "
+            ui::ui_tip_cai(hasAircraft ? "Make this the profile in use on this aircraft, without editing it "
                                                           "(double-click it in the list does the same)."
                                                         : "Load an aircraft first.");
         }
         ImGui::SameLine();
         if (ui::ui_color_button_cai(ICON_FA_PEN " Update", ImVec2(half, 0), ui::theme::kSaved, hasAircraft))
             StartUpdate_cai(mPicked);
-        ImGui::TimedTooltip::Text("%s", hasAircraft ? "Make this the profile in use on this aircraft and open Levers, Mappings, "
+        ui::ui_tip_cai(hasAircraft ? "Make this the profile in use on this aircraft and open Levers, Mappings, "
                                                       "Check live and Events to edit it."
                                                     : "Load an aircraft first.");
     }
@@ -289,7 +289,8 @@ void ProfilesPage::ui_details_cai()
             std::string engines;
             for (int e : mapping.engines)
                 engines += fmt::format("{} ", e);
-            const std::string text = fmt::format("{} > {} {}", lever.name, profile::KindName_cai(mapping.kind),
+            const std::string text = fmt::format("{}{} > {} {}", p.layers > 1 ? fmt::format("L{} ", mapping.layer) : std::string(),
+                                                 lever.name, profile::KindName_cai(mapping.kind),
                                                  engines.empty() ? std::string("(no engines)") : engines);
             if (on)
                 ImGui::TextUnformatted(text.c_str());

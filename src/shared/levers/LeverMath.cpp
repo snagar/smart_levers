@@ -25,16 +25,18 @@ float LeverPosition_cai(const profile::Lever& lever, float raw)
 }
 
 // The outputs of every enabled `kind` mapping, per engine.
-EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, const std::vector<float>& axes, int engines)
+EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, const std::vector<float>& axes, int engines, int layer)
 {
     EngineOutputs out;
+    if (layer < 1 || layer > profile.layers)
+        layer = 1;
     const int count = std::clamp(engines, 0, info::kMaxEngines);
     for (const profile::Lever& lever : profile.levers) {
         if (lever.axis < 0 || lever.axis >= static_cast<int>(axes.size()))
             continue;
         const float position = LeverPosition_cai(lever, axes[static_cast<std::size_t>(lever.axis)]);
         for (const profile::Mapping& mapping : lever.mappings) {
-            if (!mapping.enabled || mapping.kind != kind)
+            if (!mapping.enabled || mapping.kind != kind || mapping.layer != layer)
                 continue;
             const float value = position;
             for (int engine : mapping.engines) {
@@ -49,6 +51,21 @@ EngineOutputs Compute_cai(const profile::Profile& profile, profile::Kind kind, c
         }
     }
     return out;
+}
+
+// One frame of a pickup.
+bool PickedUp_cai(Pickup& pickup, float lever, float target)
+{
+    if (!pickup.pending)
+        return true;
+    const float diff = lever - target;
+    const int side = diff > 0.0f ? 1 : diff < 0.0f ? -1 : 0;
+    if (std::fabs(diff) <= kPickupNear || (pickup.side != 0 && side != 0 && side != pickup.side)) {
+        pickup = Pickup{};
+        return true;
+    }
+    pickup.side = side;
+    return false;
 }
 
 // Starts listening.
