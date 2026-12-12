@@ -113,6 +113,13 @@ void Settings::FromText_cai(const std::string& text)
         } else if (section == "profiles") {
             if (key == "active")
                 activeProfile = value;
+        } else if (section == "overlay") {
+            if (key == "left" && Utils::ParseInt_cai(value, number)) {
+                overlayLeft = number;
+                overlaySaved = true;
+            } else if (key == "top" && Utils::ParseInt_cai(value, number)) {
+                overlayTop = number;
+            }
         } else if (section == "run") {
             if (key == "paused")
                 paused = IsOn_cai(value);
@@ -149,6 +156,8 @@ std::string Settings::ToText_cai() const
     text += "\n";
     text += "[profiles]\n";
     text += fmt::format("active={}\n\n", activeProfile);
+    if (overlaySaved)
+        text += fmt::format("[overlay]\nleft={}                  ; where the pickup helper was dragged to (2D)\ntop={}\n\n", overlayLeft, overlayTop);
     text += "[run]\n";
     text += fmt::format("paused={}                  ; 1 = start with the levers given back to X-Plane\n\n", paused ? 1 : 0);
     text += "[debug]\n";

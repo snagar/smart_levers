@@ -85,11 +85,11 @@ void EventRunner::Stop_cai(const char* why)
 }
 
 // Every frame.
-void EventRunner::Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run)
+void EventRunner::Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int layer)
 {
-    if (!run || !profile) {
+    if (!run || !profile || layer != 1) {
         if (!mStates.empty())
-            Stop_cai(!run ? "paused or not confirmed" : "no profile");
+            Stop_cai(!run ? "paused or not confirmed" : !profile ? "no profile" : "shift layer 2+: events fire in layer 1 only");
         return;
     }
     if (profile != mProfile || profile->events.size() != mEvents.size()) {

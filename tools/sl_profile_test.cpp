@@ -370,7 +370,7 @@ void TestLayers_cai()
     sl::profile::Profile back;
     std::string error;
     Check_cai(sl::profile::ProfileStore::FromJson_cai(sl::profile::ProfileStore::ToJson_cai(p), back, error) && back.layers == 2
-                  && back.levers[0].mappings[1].layer == 2 && back.pickup,
+                  && back.levers[0].mappings[1].layer == 2 && back.pickup && back.pickupHelper && back.layerFlash,
               "layers: saved and read back");
 }
 

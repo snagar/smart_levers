@@ -76,6 +76,8 @@ std::string ProfileStore::ToJson_cai(const Profile& p)
     root["name"] = p.name;
     root["layers"] = p.layers;
     root["pickup"] = p.pickup;
+    root["pickup_helper"] = p.pickupHelper;
+    root["layer_flash"] = p.layerFlash;
     root["next_lever_id"] = p.nextLeverId;
     ojson used = ojson::array();
     for (const UsedIn& u : p.usedIn)
@@ -155,6 +157,8 @@ bool ProfileStore::FromJson_cai(const std::string& text, Profile& p, std::string
     p.nextLeverId = std::max(1, Get_cai<int>(root, "next_lever_id", 1));
     p.layers = std::clamp(Get_cai<int>(root, "layers", 1), 1, kMaxLayers);     // before 0.1.31: one layer
     p.pickup = Get_cai<bool>(root, "pickup", true);
+    p.pickupHelper = Get_cai<bool>(root, "pickup_helper", true);
+    p.layerFlash = Get_cai<bool>(root, "layer_flash", true);
     for (const json& u : Get_cai<json>(root, "used_in", json::array()))
         if (u.is_object())
             p.usedIn.push_back(UsedIn{Get_cai<std::string>(u, "aircraft", ""), Get_cai<std::string>(u, "acf", ""),

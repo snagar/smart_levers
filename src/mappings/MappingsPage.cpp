@@ -148,6 +148,19 @@ void MappingsPage::ui_lever_cai(profile::Profile& p, profile::Lever& lever)
     ui_save_bar_cai(p, engines);
 }
 
+// How this aircraft's prop lever works: "constant speed, 1100-2700 RPM", "manual pitch, 15-35 deg", "fixed pitch".
+std::string MappingsPage::PropNote_cai() const
+{
+    const engine::WriterStatus& st = mCtx.throttles.StatusOf_cai(profile::Kind::Prop);
+    constexpr float kRadToRpm = 9.549297f;
+    switch (st.propMode) {
+        case 1: return fmt::format("constant speed, {:.0f}-{:.0f} RPM", st.propLo * kRadToRpm, st.propHi * kRadToRpm);
+        case 2: return fmt::format("manual pitch, {:.0f}-{:.0f} deg", st.propLo, st.propHi);
+        case 3: return "fixed pitch: no prop lever";
+        default: return "";
+    }
+}
+
 // The shift layers: how many (with Pickup), and the layer edited below.
 void MappingsPage::ui_layers_cai(profile::Profile& p)
 {
@@ -204,6 +217,21 @@ void MappingsPage::ui_layers_cai(profile::Profile& p)
                                "it (comes within 2 % of it, or passes it), so nothing jumps. The status line says where to "
                                "move the lever.\n\nPickup off: after a shift, the cockpit levers jump to your hardware "
                                "levers at once.");
+        // The pickup helper window, and the short layer flash.
+        if (p.pickup) {
+            if (ImGui::Checkbox("Pickup helper", &p.pickupHelper))
+                mCtx.profiles.MarkChanged_cai();
+            ImGui::SameLine(0.0f, 0.0f);
+            ui::ui_help_marker_cai("A small window pops up while levers wait for pickup: each waiting lever, where its cockpit "
+                                   "lever is, and which way to move. It hides once they are all picked up, or after 4 s. "
+                                   "Drag it where you like (2D); in VR it shows in front of you.");
+            ImGui::SameLine(0.0f, ui::Px_cai(12.0f));
+        }
+        if (ImGui::Checkbox("Layer flash", &p.layerFlash))
+            mCtx.profiles.MarkChanged_cai();
+        ImGui::SameLine(0.0f, 0.0f);
+        ui::ui_help_marker_cai("After a shift with nothing to pick up, a small \"Layer N\" shows for 2 s, so you know the "
+                               "shift happened. Switch it off if you don't want it.");
     }
     ImGui::Spacing();
 }
@@ -328,13 +356,23 @@ void MappingsPage::ui_drives_cai(profile::Lever& lever, int engines)
         if (kind != m.kind) {
             // Another type: its switch (off) or its name picks it, switched on.
             const char* what = kind == profile::Kind::Throttle ? "throttles" : kind == profile::Kind::Prop ? "props" : "mixtures";
+            const bool fixed = kind == profile::Kind::Prop && mCtx.throttles.StatusOf_cai(profile::Kind::Prop).propMode == 3;
             bool off = false;
-            bool pick = ui::ui_switch_cai("##on", off, true);
-            ui::ui_tip_cai(fmt::format("Switch on to make this lever drive the {} instead (one type per lever; the engines stay).", what));
+            bool pick = ui::ui_switch_cai("##on", off, !fixed);
+            ui::ui_tip_cai(fixed ? std::string("This aircraft has a fixed-pitch prop: there is no prop lever to drive.")
+                                 : fmt::format("Switch on to make this lever drive the {} instead (one type per lever; the engines stay).", what));
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
-            pick = ImGui::Selectable(name, false, 0, ImVec2(ImGui::CalcTextSize(name).x, 0.0f)) || pick;
-            ui::ui_tip_cai(fmt::format("Click to make this lever drive the {} instead (one type per lever; the engines stay).", what));
+            if (fixed)
+                ImGui::TextDisabled("%s", name);
+            else
+                pick = ImGui::Selectable(name, false, 0, ImVec2(ImGui::CalcTextSize(name).x, 0.0f)) || pick;
+            if (!fixed)
+                ui::ui_tip_cai(fmt::format("Click to make this lever drive the {} instead (one type per lever; the engines stay).", what));
+            if (kind == profile::Kind::Prop) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", PropNote_cai().c_str());
+            }
             if (pick) {
                 m.kind = kind;
                 m.enabled = true;
@@ -360,6 +398,8 @@ void MappingsPage::ui_drives_cai(profile::Lever& lever, int engines)
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(name);
+        if (kind == profile::Kind::Prop)
+            ui::ui_tip_cai(PropNote_cai());
         ImGui::SameLine(ImGui::GetFrameHeight() * 1.9f + ImGui::CalcTextSize("Mixture").x + ui::Px_cai(24.0f));
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("Engines");

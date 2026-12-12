@@ -11,6 +11,8 @@
 //   height_larger=504
 //   [profiles]
 //   active=concorde_2_levers.json ; the profile in use, by its file name in profiles/
+//   [overlay]
+//   left=, top=                  ; where the pickup helper was dragged to (2D, global boxels)
 //   [run]
 //   paused=0                     ; 1 = start with the levers given back to X-Plane
 //   [debug]
@@ -43,6 +45,9 @@ struct Settings {
     std::string    activeProfile;   // file name in profiles/, empty = none
     bool           paused = false;
     int            logLevel = -1;   // -1 = the build's default, 0 = info, 1 = debug
+    bool           overlaySaved = false;   // [overlay] left / top: where the pickup helper was dragged (2D)
+    int            overlayLeft = 0;
+    int            overlayTop = 0;
 
     // Reads `file` (missing = defaults) and remembers it for Save_cai. False with `error` when unreadable.
     bool Load_cai(const std::filesystem::path& file, std::string& error);

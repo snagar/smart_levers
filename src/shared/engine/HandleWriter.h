@@ -30,6 +30,8 @@ public:
     void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int engines, int layer);
     // Stops writing (nothing to give back: there is no override). `why` goes to the log.
     void Release_cai(const char* why);
+    // Prop: how the aircraft's prop lever works now (see WriterStatus::propMode).
+    int PropMode_cai() const { return mStatus.propMode; }
     // What Check live shows.
     const WriterStatus& Status_cai() const { return mStatus; }
 
@@ -42,6 +44,13 @@ private:
     XPLMDataRef                          mRpm = nullptr;         // sim/cockpit2/engine/actuators/prop_rotation_speed_rad_sec
     XPLMDataRef                          mRpmMin = nullptr;      // sim/aircraft/controls/acf_RSC_mingov_prp
     XPLMDataRef                          mRpmMax = nullptr;      // sim/aircraft/controls/acf_RSC_redline_prp
+    // Manual-pitch props: the handle is the blade angle, across the aircraft's pitch range.
+    XPLMDataRef                          mAngle = nullptr;       // sim/cockpit2/engine/actuators/prop_angle_degrees
+    XPLMDataRef                          mPitchMin = nullptr;    // sim/aircraft/prop/acf_min_pitch
+    XPLMDataRef                          mPitchMax = nullptr;    // sim/aircraft/prop/acf_max_pitch
+    XPLMDataRef                          mPropType = nullptr;    // sim/aircraft/prop/acf_prop_type (logged, to learn its values)
+    // Prop only: works out how this aircraft's prop lever works (constant speed / manual pitch / fixed).
+    void DetectProp_cai();
     WriterStatus                         mStatus;
     std::array<float, info::kMaxEngines> mLast{};
     bool                                 mWroteLast = false;

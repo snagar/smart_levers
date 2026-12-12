@@ -83,6 +83,8 @@ struct Profile {
     std::string           name;
     int                   layers = 1;       // shift layers, 1..kMaxLayers (1: no shift)
     bool                  pickup = true;    // after a shift, a cockpit lever waits until the hardware lever meets it
+    bool                  pickupHelper = true;  // a small window shows where to move the levers while they wait (20 s max)
+    bool                  layerFlash = true;    // after a shift with nothing to pick up: "Layer N" for 2 s
     int                   nextLeverId = 1;  // the number of the next "L<n>"
     std::vector<UsedIn>   usedIn;
     std::vector<Lever>    levers;

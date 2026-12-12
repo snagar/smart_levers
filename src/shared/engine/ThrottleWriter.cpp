@@ -78,7 +78,6 @@ void ThrottleWriter::Release_cai(const char* why)
     mStatus.frozen.fill(false);
     mStatus.heldPerSecond.fill(0);
     mHoldValid.fill(false);
-    mLayer = 0;
     mPickup.fill(levers::Pickup{});
     LOG_INFO("throttles given back to X-Plane ({}), override_throttles back to {}", why, mOverrideBefore);
 }
@@ -99,7 +98,7 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
     mStatus.layer = layer;
     mProp.Tick_cai(profile, axes, run, engines, layer);
     mMixture.Tick_cai(profile, axes, run, engines, layer);
-    mEvents.Tick_cai(profile, axes, run);
+    mEvents.Tick_cai(profile, axes, run, layer);
     const levers::EngineOutputs out =
         profile ? levers::Compute_cai(*profile, profile::Kind::Throttle, axes, engines, layer) : levers::EngineOutputs{};
     // Throttles driven in another layer: kept at the value they were left at (the override is on).
@@ -136,7 +135,6 @@ void ThrottleWriter::Tick_cai(const profile::Profile* profile, const std::vector
             mStatus.frozen.fill(false);
             mStatus.heldPerSecond.fill(0);
             mHoldValid.fill(false);
-            mLayer = 0;
             mPickup.fill(levers::Pickup{});
             LOG_INFO("throttles given back to X-Plane ({}), override_throttles back to {}", why, mOverrideBefore);
         }

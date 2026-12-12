@@ -28,6 +28,7 @@
 
 #include "Globals.h"
 #include "PluginWindow.h"
+#include "overlay/PickupOverlay.h"
 #include "SharedInfo.h"
 #include "shared/engine/Axes.h"
 #include "shared/engine/ThrottleWriter.h"
@@ -47,6 +48,7 @@ std::unique_ptr<sl::profile::ProfileSet> gProfiles;      // the profiles (made i
 sl::engine::Axes                         gAxes;          // the joystick axes, read every frame
 std::unique_ptr<sl::engine::ThrottleWriter> gThrottles;  // writes the throttles while enabled
 std::unique_ptr<PluginWindow>            gWindow;
+std::unique_ptr<sl::PickupOverlay>       gOverlay;       // the pickup helper (after a shift)
 XPLMCommandRef                           gCmdToggle = nullptr;
 XPLMCommandRef                           gCmdBringWindow = nullptr;
 XPLMCommandRef                           gCmdPause = nullptr;
@@ -193,6 +195,8 @@ float FlightLoop_cai(float, float, int, void*)
     if (gThrottles && gProfiles) {
         const bool run = !gSettings.paused && gProfiles->Confirmed_cai();
         gThrottles->Tick_cai(gProfiles->Active_cai(), gAxes.Values_cai(), run);
+        if (gOverlay)
+            gOverlay->Update_cai(sl::Globals::get_cai().inVr);
     }
     if (gReshowMain > 0 && --gReshowMain == 0 && gWindow) {
         ImGuiContext* prevContext = ImGui::GetCurrentContext();
@@ -378,6 +382,12 @@ PLUGIN_API int XPluginEnable(void)
 {
     sl::fonts::Initialize_cai();
     gThrottles = std::make_unique<sl::engine::ThrottleWriter>();
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();   // the window makes its own ImGui context
+        gOverlay = std::make_unique<sl::PickupOverlay>(*gProfiles, *gThrottles, gAxes, gSettings);
+        if (previous)
+            ImGui::SetCurrentContext(previous);
+    }
     ReadAircraft_cai();
     LOG_INFO("enabled{}", gSettings.paused ? " (paused: [run] paused=1)" : "");
     return 1;
@@ -386,6 +396,7 @@ PLUGIN_API int XPluginEnable(void)
 PLUGIN_API void XPluginDisable(void)
 {
     // No drawing happens while disabled, so the window can be deleted directly.
+    gOverlay.reset();                               // it refers to the writer: gone first
     if (gThrottles)
         gThrottles->Release_cai("the plugin was disabled");
     gThrottles.reset();

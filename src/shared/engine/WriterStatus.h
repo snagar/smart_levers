@@ -21,6 +21,10 @@ struct WriterStatus {
     std::array<float, info::kMaxEngines> target{};               // the cockpit lever's value to meet
     std::array<bool, info::kMaxEngines>  frozen{};               // driven in another layer: kept where it was left
     int                                  layer = 1;              // the layer written now
+    // Prop only: how this aircraft's prop lever works (0 = not a prop writer / not known yet).
+    int                                  propMode = 0;           // 1 constant speed (RPM), 2 manual pitch (degrees), 3 fixed pitch
+    float                                propLo = 0.0f;          // the lever's range: RPM (rad/s) or degrees
+    float                                propHi = 0.0f;
 };
 
 } // namespace sl::engine

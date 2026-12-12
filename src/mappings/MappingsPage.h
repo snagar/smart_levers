@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "PageContext.h"
 
 namespace sl::profile { struct Lever; struct Profile; }
@@ -26,6 +28,8 @@ private:
     void ui_lever_cai(profile::Profile& p, profile::Lever& lever);
     // The header: name (read-only), axis, Reversed, the live position.
     void ui_header_cai(profile::Lever& lever);
+    // How this aircraft's prop lever works, for the Prop row.
+    std::string PropNote_cai() const;
     // The shift layers: how many, Pickup, the layer edited.
     void ui_layers_cai(profile::Profile& p);
     // The engine split presets (shown with 2+ attached levers).

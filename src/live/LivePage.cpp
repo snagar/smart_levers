@@ -177,6 +177,15 @@ bool LivePage::ui_group_cai(profile::Kind kind, bool first)
                                "Hover a bar to see which lever drives it.\n\n"
                                "Throttles use X-Plane's throttle override; prop and mixture write the cockpit handles.");
     }
+    if (kind == profile::Kind::Prop && status.propMode > 0) {     // how this aircraft's prop lever works
+        constexpr float kRadToRpm = 9.549297f;
+        const std::string note = status.propMode == 1 ? fmt::format("constant speed, {:.0f}-{:.0f} RPM", status.propLo * kRadToRpm, status.propHi * kRadToRpm)
+                                 : status.propMode == 2 ? fmt::format("manual pitch, {:.0f}-{:.0f} deg", status.propLo, status.propHi)
+                                                        : std::string("fixed pitch: no prop lever");
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", note.c_str());
+    }
     ImGui::Separator();
     if (!status.taking) {
         ImGui::TextDisabled("- X-Plane: no lever drives the %s", KindPlural_cai(kind));

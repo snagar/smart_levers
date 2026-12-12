@@ -281,6 +281,8 @@ add_library(${PROJECT_NAME} MODULE
     src/live/LivePage.h
     src/events/EventsPage.cpp
     src/events/EventsPage.h
+    src/overlay/PickupOverlay.cpp
+    src/overlay/PickupOverlay.h
     src/about/AboutPopup.cpp
     src/about/AboutPopup.h
     # Shared by several screens (the rest of shared/ is in sl_core)

@@ -24,7 +24,8 @@ public:
     ~EventRunner();
 
     // Every frame: fires the events of `profile` when `run`, else stops them.
-    void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run);
+    // Events fire in shift layer 1 only (a lever has other jobs in the other layers): elsewhere they stop.
+    void Tick_cai(const profile::Profile* profile, const std::vector<float>& axes, bool run, int layer = 1);
     // Ends every held command and forgets the states. `why` goes to the log.
     void Stop_cai(const char* why);
     // The command named `name` (nullptr when X-Plane does not know it).

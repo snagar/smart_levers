@@ -99,3 +99,17 @@
 - UI: a "L2/3" badge on the status line (click = next); Mappings: Layers [-][n][+], Pickup, "Edit layer"
   buttons (the flying layer marked with a plane); Check live: the layer, waiting (pickup) and held (lock)
   marks. Events fire in every layer.
+
+## 0.1.34: pickup helper, prop types, events in layer 1
+
+- Pickup helper (src/overlay/PickupOverlay): a borderless, half-transparent window of its own. Shows while
+  levers wait for pickup: a row per waiting engine, the cockpit lever's spot (triangle), the
+  hardware lever (line) and the way to move; hides once all are picked up. 0.1.36: 4 s max (was 20). A shift with nothing to pick up flashes "Layer N" for 2 s.
+  Per profile: `pickup_helper`, `layer_flash` (both on). 2D: top centre until dragged ([overlay] left/top in
+  the ini); VR: in front of the user.
+- Prop types, worked out from the aircraft: a governor range (acf_RSC_mingov_prp .. acf_RSC_redline_prp) =
+  constant speed, the requested RPM is written; else a blade pitch range (acf_min_pitch .. acf_max_pitch) =
+  manual pitch, prop_angle_degrees is written; else fixed pitch = no prop lever (Prop greyed in Mappings).
+  acf_prop_type is logged with it, to learn its values. Mappings and Check live show the type and range.
+- Events fire in shift layer 1 only (a lever has other jobs in the other layers); elsewhere they stop and
+  held commands end. Per-layer events: later.
