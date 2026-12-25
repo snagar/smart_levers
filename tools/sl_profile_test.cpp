@@ -14,14 +14,14 @@
 
 #include "fmt/format.h"
 
-#include "shared/events/CommandList.h"
-#include "shared/events/EventLogic.h"
-#include "shared/levers/LeverMath.h"
-#include "shared/levers/Shift.h"
-#include "shared/log/Log.h"
-#include "shared/profile/ProfileStore.h"
-#include "shared/settings/Settings.h"
-#include "shared/util/Utils.h"
+#include "core/commands/CommandList.h"
+#include "levers/engine/EventLogic.h"
+#include "levers/engine/LeverMath.h"
+#include "levers/engine/Shift.h"
+#include "core/log/Log.h"
+#include "levers/model/ProfileStore.h"
+#include "core/settings/Settings.h"
+#include "core/util/Utils.h"
 
 namespace {
 

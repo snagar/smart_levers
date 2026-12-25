@@ -23,7 +23,7 @@
 #   smart_levers/lin_x64/smart_levers.xpl
 #   smart_levers/win_x64/smart_levers.xpl
 #   smart_levers/mac_x64/smart_levers.xpl   (Universal 2: Apple Silicon + Intel, macOS 11+, signed ad hoc)
-#   smart_levers/LICENSE, README.md, COMPATIBILITY.md, build.txt
+#   smart_levers/LICENSE, README.md, COMPATIBILITY.md, USER_GUIDE.md, build.txt
 name: build - Linux, Windows and macOS
 
 on:
@@ -47,7 +47,7 @@ jobs:
     outputs:
       kind: ${{ steps.kind.outputs.kind }}               # release | beta | test | build
       prerelease: ${{ steps.kind.outputs.prerelease }}   # true | false
-      version: ${{ steps.kind.outputs.version }}         # kVersion.kBuild in src/SharedInfo.h
+      version: ${{ steps.kind.outputs.version }}         # kVersion.kBuild in src/core/SharedInfo.h
       build_types: ${{ steps.kind.outputs.build_types }} # JSON list for the build matrices
     steps:
       - uses: actions/checkout@v6
@@ -66,8 +66,8 @@ jobs:
           fi
           prerelease="false"
           [[ "$kind" == "beta" || "$kind" == "test" ]] && prerelease="true"
-          ver=$(sed -n 's/.*kVersion *= *"\([0-9.]*\)".*/\1/p' src/SharedInfo.h)
-          bld=$(sed -n 's/.*kBuild *= *"\([0-9]*\)".*/\1/p' src/SharedInfo.h)
+          ver=$(sed -n 's/.*kVersion *= *"\([0-9.]*\)".*/\1/p' src/core/SharedInfo.h)
+          bld=$(sed -n 's/.*kBuild *= *"\([0-9]*\)".*/\1/p' src/core/SharedInfo.h)
           version="${ver}.${bld}"
           # build_types='["Release","Debug"]'
           build_types='["Release"]'
@@ -78,7 +78,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "### Build kind: \`$kind\` (ref ${GITHUB_REF_NAME}, plugin version ${version})" >> "$GITHUB_STEP_SUMMARY"
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != *"$version"* ]]; then
-            echo "::warning::Tag ${GITHUB_REF_NAME} does not contain the plugin version ${version} (src/SharedInfo.h)"
+            echo "::warning::Tag ${GITHUB_REF_NAME} does not contain the plugin version ${version} (src/core/SharedInfo.h)"
           fi
 
   # --- Linux -------------------------------------------------------------------------
@@ -102,6 +102,7 @@ jobs:
           sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip
 
       - uses: actions/checkout@v6
+
       - name: Extract XPSDK
         shell: bash
         run: |
@@ -295,7 +296,8 @@ jobs:
             for os in lin win mac; do
               cp -R "download/plugin-${os}-${type}/." "$out/"
             done
-            cp LICENSE README.md docs/COMPATIBILITY.md "$out/"
+            cp LICENSE README.md docs/COMPATIBILITY.md docs/USER_GUIDE.md "$out/"
+            mkdir -p "$out/images" && cp docs/images/*.png "$out/images/"
             echo "Smart Levers ${{ needs.pre-build.outputs.version }} - ${GITHUB_REF_NAME} ${type} (${GITHUB_SHA::8})" > "$out/build.txt"
             zip_name="${PLUGIN_NAME}-${label}.zip"
             [[ "$type" == "Debug" ]] && zip_name="${PLUGIN_NAME}-${label}-debug.zip"

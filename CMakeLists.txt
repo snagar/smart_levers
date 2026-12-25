@@ -3,9 +3,10 @@
 #
 #  Layout:
 #     CMakeLists.txt
-#     src/                 plugin frame (entry points, main window, shared values)
-#     src/<step>/          one folder per screen: profiles/, levers/, mappings/, live/, about/
-#     src/shared/          code used by several screens: engine, levers, log, profile, settings, ui, util, xp
+#     src/app/             the plugin frame: entry points, main window, About, the pickup overlay
+#     src/core/            shared by every part: fixed values, log, settings, ui, util, xp, the command list
+#     src/levers/          Smart Levers: model/ (profiles), engine/ (axes, writers, events, shift), pages/
+#     src/shifter/         Button Shifter (coming): model/, engine/, pages/
 #     tools/               command-line test of the core (no X-Plane needed)
 #     libs/xpsdk/          X-Plane SDK 4.x (unpack libs/XPSDK.zip here yourself)
 #     libs/imgui/          Dear ImGui
@@ -34,7 +35,7 @@ cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # The project name is the plugin id (folder and .xpl name). It must stay the same as
-# info::kPluginId in src/SharedInfo.h. The version is in src/SharedInfo.h, not here.
+# info::kPluginId in src/core/SharedInfo.h. The version is in src/core/SharedInfo.h, not here.
 project(smart_levers
     DESCRIPTION "Smart Levers - X-Plane plugin"
     LANGUAGES C CXX)
@@ -116,31 +117,31 @@ target_link_libraries(loguru PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
 # --- The core: no X-Plane, shared by the plugin and the test tool ------------------------
 set(SL_CORE_SOURCES
-    src/Globals.cpp
-    src/Globals.h
-    src/SharedInfo.h
-    src/shared/util/Utils.cpp
-    src/shared/util/Utils.h
-    src/shared/util/Libraries.cpp
-    src/shared/util/Libraries.h
-    src/shared/log/Log.cpp
-    src/shared/log/Log.h
-    src/shared/settings/Settings.cpp
-    src/shared/settings/Settings.h
-    src/shared/profile/Profile.cpp
-    src/shared/profile/Profile.h
-    src/shared/profile/ProfileStore.cpp
-    src/shared/profile/ProfileStore.h
-    src/shared/profile/ProfileSet.cpp
-    src/shared/profile/ProfileSet.h
-    src/shared/levers/LeverMath.cpp
-    src/shared/levers/LeverMath.h
-    src/shared/levers/Shift.cpp
-    src/shared/levers/Shift.h
-    src/shared/events/CommandList.cpp
-    src/shared/events/CommandList.h
-    src/shared/events/EventLogic.cpp
-    src/shared/events/EventLogic.h)
+    src/core/Globals.cpp
+    src/core/Globals.h
+    src/core/SharedInfo.h
+    src/core/util/Utils.cpp
+    src/core/util/Utils.h
+    src/core/util/Libraries.cpp
+    src/core/util/Libraries.h
+    src/core/log/Log.cpp
+    src/core/log/Log.h
+    src/core/settings/Settings.cpp
+    src/core/settings/Settings.h
+    src/levers/model/Profile.cpp
+    src/levers/model/Profile.h
+    src/levers/model/ProfileStore.cpp
+    src/levers/model/ProfileStore.h
+    src/levers/model/ProfileSet.cpp
+    src/levers/model/ProfileSet.h
+    src/levers/engine/LeverMath.cpp
+    src/levers/engine/LeverMath.h
+    src/levers/engine/Shift.cpp
+    src/levers/engine/Shift.h
+    src/core/commands/CommandList.cpp
+    src/core/commands/CommandList.h
+    src/levers/engine/EventLogic.cpp
+    src/levers/engine/EventLogic.h)
 add_library(sl_core STATIC ${SL_CORE_SOURCES})
 target_include_directories(sl_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(sl_core PUBLIC sl_fmt loguru PRIVATE sl_json)
@@ -266,48 +267,48 @@ target_include_directories(fonts SYSTEM INTERFACE "${FONTS_DIR}")
 # --- Plugin -------------------------------------------------------------------------
 add_library(${PROJECT_NAME} MODULE
     # The plugin frame: entry points, the main window, what the pages share
-    src/smart_levers.cpp
-    src/PluginWindow.cpp
-    src/PluginWindow.h
-    src/PageContext.h
+    src/app/smart_levers.cpp
+    src/app/PluginWindow.cpp
+    src/app/PluginWindow.h
+    src/app/PageContext.h
     # Screens: one folder each
-    src/profiles/ProfilesPage.cpp
-    src/profiles/ProfilesPage.h
-    src/levers/LeversPage.cpp
-    src/levers/LeversPage.h
-    src/mappings/MappingsPage.cpp
-    src/mappings/MappingsPage.h
-    src/live/LivePage.cpp
-    src/live/LivePage.h
-    src/events/EventsPage.cpp
-    src/events/EventsPage.h
-    src/overlay/PickupOverlay.cpp
-    src/overlay/PickupOverlay.h
-    src/about/AboutPopup.cpp
-    src/about/AboutPopup.h
+    src/levers/pages/profiles/ProfilesPage.cpp
+    src/levers/pages/profiles/ProfilesPage.h
+    src/levers/pages/levers/LeversPage.cpp
+    src/levers/pages/levers/LeversPage.h
+    src/levers/pages/mappings/MappingsPage.cpp
+    src/levers/pages/mappings/MappingsPage.h
+    src/levers/pages/live/LivePage.cpp
+    src/levers/pages/live/LivePage.h
+    src/levers/pages/events/EventsPage.cpp
+    src/levers/pages/events/EventsPage.h
+    src/app/overlay/PickupOverlay.cpp
+    src/app/overlay/PickupOverlay.h
+    src/app/about/AboutPopup.cpp
+    src/app/about/AboutPopup.h
     # Shared by several screens (the rest of shared/ is in sl_core)
-    src/shared/engine/Axes.cpp
-    src/shared/engine/Axes.h
-    src/shared/engine/EventRunner.cpp
-    src/shared/engine/EventRunner.h
-    src/shared/engine/HandleWriter.cpp
-    src/shared/engine/HandleWriter.h
-    src/shared/engine/ThrottleWriter.cpp
-    src/shared/engine/ThrottleWriter.h
-    src/shared/engine/WriterStatus.h
-    src/shared/ui/Fonts.cpp
-    src/shared/ui/Fonts.h
-    src/shared/ui/Theme.h
-    src/shared/ui/Widgets.cpp
-    src/shared/ui/Widgets.h
-    src/shared/ui/Steps.cpp
-    src/shared/ui/Steps.h
-    src/shared/ui/Clipboard.cpp
-    src/shared/ui/Clipboard.h
-    src/shared/ui/Links.cpp
-    src/shared/ui/Links.h
-    src/shared/xp/XPlane.cpp
-    src/shared/xp/XPlane.h)
+    src/levers/engine/Axes.cpp
+    src/levers/engine/Axes.h
+    src/levers/engine/EventRunner.cpp
+    src/levers/engine/EventRunner.h
+    src/levers/engine/HandleWriter.cpp
+    src/levers/engine/HandleWriter.h
+    src/levers/engine/ThrottleWriter.cpp
+    src/levers/engine/ThrottleWriter.h
+    src/levers/engine/WriterStatus.h
+    src/core/ui/Fonts.cpp
+    src/core/ui/Fonts.h
+    src/core/ui/Theme.h
+    src/core/ui/Widgets.cpp
+    src/core/ui/Widgets.h
+    src/core/ui/Steps.cpp
+    src/core/ui/Steps.h
+    src/core/ui/Clipboard.cpp
+    src/core/ui/Clipboard.h
+    src/core/ui/Links.cpp
+    src/core/ui/Links.h
+    src/core/xp/XPlane.cpp
+    src/core/xp/XPlane.h)
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ImGee (in ImgWindow's contrib/): header-only parts, e.g. extensions/TimedTooltip/imgui_tooltip_ext.h.
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee")
@@ -325,7 +326,7 @@ endif()
 
 if(SL_PLATFORM_DIR STREQUAL "lin_x64")
     # Static C++ runtime; export only the five X-Plane entry points.
-    set(SL_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/src/smart_levers.sym")
+    set(SL_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/src/app/smart_levers.sym")
     set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${SL_EXPORTS}")
     target_link_options(${PROJECT_NAME} PRIVATE
         -static-libgcc -static-libstdc++ -Wl,--exclude-libs,ALL "-Wl,--version-script=${SL_EXPORTS}"

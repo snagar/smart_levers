@@ -113,3 +113,58 @@
   acf_prop_type is logged with it, to learn its values. Mappings and Check live show the type and range.
 - Events fire in shift layer 1 only (a lever has other jobs in the other layers); elsewhere they stop and
   held commands end. Per-layer events: later.
+
+## Button Shifter (agreed design, not built yet) - replaces the old "Button Shifter" plugin
+
+Source of the old plugin: button_shifter (git, last commit "Fixed static global variables, added inline") is
+the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
+
+### What it keeps from the old plugin
+- Sets of button actions; a shift command picks the set; a button bound to slot N runs slot N of the set.
+- Command actions: tap (once), repeat while held with acceleration (250 ms, 50 ms after 1 s, 10 ms after 3 s).
+- Dataref actions: cycle through a list of values on each press.
+
+### What changes
+- Edited in the plugin window, not in hand-written .shift files. Import of old .shift files: later.
+- No old command names are registered (a new implementation).
+- Fixes: a dataref cycle starts at its FIRST value; double-only datarefs are written; array datarefs take an
+  index (or all); new dataref actions: set a value, step +/- with min / max / wrap.
+- New command action: real hold (command begin while pressed, end on release).
+- "Find my button": pressing a bound hardware button highlights its slot.
+
+### Independent of the lever layers
+- Lever layers stay in the lever profile (up to 4). Button sets are a separate shift in the button profile.
+- Up to 20 sets per button profile, 16 slots per set. A slot with no action does nothing (no sim/none/none).
+- Commands: smart_levers/button/01..16 (bind hardware buttons once); smart_levers/set/next, previous,
+  set_1..20, hold_1..20. Dataref smart_levers/set/current. Always starts in set 1.
+- Status line: its own badge "S2/3 ALT" (set number, count, name) next to the layer badge.
+
+### Profiles
+- Folders: profiles/levers/*.json and profiles/buttons/*.json (existing lever profiles move once, on start).
+- A button profile is not tied to an aircraft. One is active at a time (Activate / Update / Release like levers).
+- Automatic switching, in smart_levers.ini (one profile can serve many aircraft):
+  [buttons] default=<file>, and one line per aircraft: <acf file>=<profile file>. Set by "Use for this
+  aircraft" on the button Profile page.
+
+### Window
+- Opens on Home: two large tiles, Smart Levers and Button Shifter, each with its live state (profile, layer or
+  set). About, Donate, Pause and the size button are on Home. A small Home icon starts each part's step strip.
+- Button Shifter steps: 1 Profile > 2 Sets > 3 Test. Sets: the sets on the left (name, the one in use marked),
+  the picked set's slots on the right (slot, action, press type, known); a slot row opens its editor below
+  (Command: tap / repeat / hold; Dataref: set / cycle / step, index; Nothing; Test). The command tree and the
+  dataref finder are shared with Events.
+
+### Code layout (for long-term review)
+- src/app/      the plugin entry, the window shell, Home, About, the pickup overlay
+- src/core/     shared by both: log, settings, ui (fonts, widgets, steps, theme), util, command list, finders
+- src/levers/   Smart Levers: model (profile, store, set), engine (axes, writers, events, shift), pages
+- src/shifter/  Button Shifter: model (button profile, store), engine (slots, sets, action runner), pages
+- The move of today's files into src/app, src/core and src/levers is its own build: file moves and include
+  paths only, no logic, so it reviews as a pure move.
+
+## 0.2.1: the code layout (a move, no logic)
+
+- src/app, src/core, src/levers/{model,engine,pages} (see src/README.md). Includes are written from src/.
+- Lever profiles live in profiles/levers/; any left in profiles/ are moved there on start (logged), one already
+  there is not overwritten. profiles/buttons/ is for the Button Shifter.
+- Version 0.2 (build 1).
