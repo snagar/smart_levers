@@ -20,8 +20,7 @@
 #include "levers/engine/LeverMath.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileSet.h"
-#include "core/commands/NameTree.h"
-#include "core/commands/XPlaneLists.h"
+#include "core/commands/NameLookup.h"
 #include "core/ui/Fonts.h"
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
@@ -96,7 +95,8 @@ bool Choice_cai(const char* label, bool chosen)
 
 } // namespace
 
-EventsPage::EventsPage(PageContext& context) : mCtx(context)
+EventsPage::EventsPage(PageContext& context)
+    : mCtx(context), mLookup(events::LookupKind::Command, context.settings, context.cockpit)
 {
 }
 
@@ -586,36 +586,15 @@ void EventsPage::ui_browser_cai(profile::Profile& p, profile::Event& event)
 {
     ImGui::BeginChild("##commandTree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
     const std::string filter(Utils::Trim_cai(mCommand));
-    // A full name typed that X-Plane knows (an aircraft's own command): one click to use it.
-    if (filter.find('/') != std::string::npos && filter.find(' ') == std::string::npos
-        && mCtx.throttles.Events_cai().Find_cai(filter) != nullptr && filter != event.command) {
-        if (ImGui::Selectable(fmt::format(ICON_FA_CHECK " use {} (typed)", filter).c_str()))
-            UseCommand_cai(event, filter);
-    }
     // The commands this profile uses already.
     std::vector<std::string> used;
     for (const profile::Event& e : p.events)
-        if (!e.command.empty() && std::find(used.begin(), used.end(), e.command) == used.end())
+        if (!e.command.empty() && e.command != kPlaceholder && std::find(used.begin(), used.end(), e.command) == used.end())
             used.push_back(e.command);
-    if (!used.empty()) {
-        ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-        if (ImGui::TreeNode("In this profile")) {
-            for (const std::string& name : used)
-                if (ImGui::Selectable(name.c_str(), name == event.command))
-                    UseCommand_cai(event, name);
-            ImGui::TreePop();
-        }
-    }
-    bool loaded = false;
-    const events::CommandList& commands = events::XPlaneCommands_cai(loaded);
-    if (!loaded) {
-        ui::ui_wrapped_text_cai("X-Plane's Commands.txt could not be read (see the log): type the command's full name above.",
-                                &ui::theme::kChangedText);
-    } else {
-        std::string picked;
-        if (ui::ui_name_tree_cai(commands, filter, event.command, picked))
-            UseCommand_cai(event, picked);
-    }
+    auto lmbda_knows = [this](const std::string& name) { return mCtx.throttles.Events_cai().Find_cai(name) != nullptr; };
+    ui::NameLookup::Pick pick;
+    if (mLookup.ui_draw_cai(filter, event.command, used, lmbda_knows, pick))
+        UseCommand_cai(event, pick.name);
     ImGui::EndChild();
 }
 

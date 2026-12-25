@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "core/SharedInfo.h"
 
@@ -52,6 +53,8 @@ struct Settings {
     std::string    buttonsActive;          // [buttons] active: the button profile in use (its file name)
     std::string    buttonsDefault;         // [buttons] default: for aircraft with no line of their own
     std::map<std::string, std::string> buttonsByAircraft;   // [buttons] aircraft.<acf file, lower case>=<profile file>
+    // [lookup]: the names picked last (newest first, at most 10) and the favourites, per kind ("name" or "name[1]").
+    std::vector<std::string> recentCommands, recentDatarefs, favouriteCommands, favouriteDatarefs;
     bool           overlaySaved = false;   // [overlay] left / top: where the pickup helper was dragged (2D)
     int            overlayLeft = 0;
     int            overlayTop = 0;

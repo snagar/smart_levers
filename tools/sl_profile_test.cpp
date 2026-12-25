@@ -10,11 +10,17 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "fmt/format.h"
 
+#include "core/aircraft/Cockpit.h"
+#include "core/aircraft/CockpitCache.h"
+#include "core/aircraft/ManipTypes.h"
+#include "core/aircraft/ObjScan.h"
 #include "core/commands/CommandList.h"
+#include "core/commands/Lookup.h"
 #include "levers/engine/EventLogic.h"
 #include "levers/engine/LeverMath.h"
 #include "core/shift/Shift.h"
@@ -458,6 +464,89 @@ void TestButtons_cai()
               "buttons: a profile with no sets gets one");
 }
 
+// The cockpit scan: switch types, OBJ lines, the cache, the lookup list.
+void TestCockpit_cai(const std::filesystem::path& folder)
+{
+    using namespace sl::aircraft;
+    namespace fs = std::filesystem;
+    std::filesystem::path used;
+    const ManipTypeSet types = LoadTypesFile_cai(SL_DATA_DIR, used);
+    Check_cai(types.problems.empty() && types.types.size() == 21 && types.Find_cai("command_knob") && types.Find_cai("drag_rotate")
+                  && types.ignored.contains("wheel"),
+              "cockpit: the shipped sl_manip_types.ini reads without problems");
+    // A small aircraft: an .acf listing one object, and the cockpit object found by name.
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+    fs::create_directories(folder / "objects", ec);
+    std::string error;
+    sl::Utils::WriteFileSafely_cai(folder / "Test.acf", "I\n1100 Version\nP _obja/0/_v10_att_file_stl panel.obj\n", error);
+    sl::Utils::WriteFileSafely_cai(folder / "objects" / "panel.obj",
+                                   "A\n800\nOBJ\n"
+                                   "ATTR_manip_command_knob hand laminar/b58/hdg_up laminar/b58/hdg_down HDG knob\n"
+                                   "ATTR_manip_toggle hand 1 0 sim/cockpit2/switches/fuel_pump_on[1] FUEL PUMP 2\n"
+                                   "ATTR_manip_toggle hand 1 0 sim/cockpit2/switches/fuel_pump_on[1] FUEL PUMP 2\n"
+                                   "ATTR_manip_delta hand 1 1 0 10 laminar/b58/brightness BRIGHT\n"
+                                   "ATTR_manip_wheel 0.5\n", error);
+    sl::Utils::WriteFileSafely_cai(folder / "Test_cockpit.obj", "A\n800\nOBJ\nATTR_manip_command hand sim/lights/beacon_lights_toggle BEACON\n", error);
+    const AircraftScan scan = ScanAircraft_cai(folder / "Test.acf", types);
+    Check_cai(scan.error.empty() && scan.files.size() == 2 && scan.controls.size() == 4 && scan.controls[0].tooltip == "BEACON"
+                  && scan.controls[1].refs.size() == 2 && scan.controls[2].clickAreas == 2 && scan.controls[2].params.size() == 4
+                  && scan.controls[2].params[1] == "1" && scan.notUsed.at("wheel") == 1,
+              "cockpit: the .acf's objects and the cockpit object read, click areas merged, the values kept");
+    AircraftScan back;
+    Check_cai(CacheFromJson_cai(CacheToJson_cai(scan), back, error) && back.controls.size() == 4 && back.controls[1].tooltip == "HDG knob"
+                  && back.controls[2].params == scan.controls[2].params && CacheIsFresh_cai(back),
+              "cockpit cache: written and read back, fresh");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));   // the stamps count seconds
+    sl::Utils::WriteFileSafely_cai(folder / "objects" / "panel.obj", "A\n800\nOBJ\nchanged\n", error);
+    Check_cai(!CacheIsFresh_cai(back), "cockpit cache: old once an object file changed");
+    Check_cai(CachePathFor_cai("/c", "/x/Test.acf").filename().string().rfind("Test_", 0) == 0, "cockpit cache: named after the .acf");
+
+    // The lookup list: X-Plane's list merged with the cockpit's.
+    using namespace sl::events;
+    CommandList drefs;
+    drefs.Parse_cai("sim/cockpit2/switches/fuel_pump_on\tint[8]\ty\tboolean\tFuel pump on\n"
+                    "sim/cockpit2/switches/landing_lights_on\tint\ty\tboolean\tLanding lights\n"
+                    "sim/flightmodel/engine/ENGN_running\tint[8]\tn\tboolean\tEngine running\n",
+                    CommandList::Datarefs::Yes);
+    LookupIndex index;
+    index.Build_cai(LookupKind::Dataref, drefs, scan.controls);
+    const int pump = index.Find_cai("sim/cockpit2/switches/fuel_pump_on[1]");
+    Check_cai(index.All_cai().size() == 5 && pump >= 0 && index.All_cai()[static_cast<std::size_t>(pump)].label == "FUEL PUMP 2"
+                  && index.All_cai()[static_cast<std::size_t>(pump)].type == "int[8]" && index.Cockpit_cai().size() == 2,
+              "lookup: the cockpit's datarefs added (an element of an array is its own entry, with X-Plane's type)");
+    const LookupIndex::Result r = index.Search_cai("PUMP fuel", 10);
+    Check_cai(r.total == 2 && r.hits.front() == pump, "lookup: words in any order, the cockpit label ranked first");
+    Check_cai(index.Search_cai("running", 10).total == 1 && index.Search_cai("nothing here", 10).total == 0, "lookup: by description; no match");
+    LookupIndex cmds;
+    cmds.Build_cai(LookupKind::Command, CommandList{}, scan.controls);
+    const int down = cmds.Find_cai("laminar/b58/hdg_down");
+    Check_cai(cmds.All_cai().size() == 3 && down >= 0 && cmds.All_cai()[static_cast<std::size_t>(down)].label == "HDG knob -",
+              "lookup: a knob's two commands labelled + and -");
+    std::string name;
+    int element = 0;
+    SplitIndex_cai("a/b[12]", name, element);
+    const bool split = name == "a/b" && element == 12;
+    SplitIndex_cai("a/b[x]", name, element);
+    Check_cai(split && name == "a/b[x]" && element == -1, "lookup: name[index] split");
+
+    // The Cockpit: a scan in the background, then the cache.
+    fs::remove_all(folder / "objects", ec);
+    fs::create_directories(folder / "objects", ec);
+    sl::Utils::WriteFileSafely_cai(folder / "objects" / "panel.obj", "A\n800\nOBJ\nATTR_manip_radio hand 2 sim/a/b MODE 2\n", error);
+    Cockpit cockpit;
+    cockpit.SetFolders_cai(SL_DATA_DIR, folder / "cache");
+    cockpit.AircraftLoaded_cai(folder / "Test.acf", "Test");
+    for (int i = 0; i < 200 && !cockpit.Poll_cai(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    Check_cai(cockpit.Controls_cai().size() == 2 && fs::exists(CachePathFor_cai(folder / "cache", folder / "Test.acf")),
+              "cockpit: read in the background, cache written");
+    Cockpit again;
+    again.SetFolders_cai(SL_DATA_DIR, folder / "cache");
+    again.AircraftLoaded_cai(folder / "Test.acf", "Test");
+    Check_cai(!again.Scanning_cai() && again.Controls_cai().size() == 2, "cockpit: the next load comes from the cache");
+}
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
@@ -475,6 +564,7 @@ int main(int argc, char** argv)
     TestEvents_cai();
     TestLayers_cai();
     TestButtons_cai();
+    TestCockpit_cai(out / "aircraft");
 
     sl::log::Shutdown_cai();
     std::filesystem::remove_all(out, ec);

@@ -120,6 +120,14 @@ void Settings::FromText_cai(const std::string& text)
                 buttonsDefault = value;
             else if (key.rfind("aircraft.", 0) == 0 && key.size() > 9 && !value.empty())
                 buttonsByAircraft[key.substr(9)] = value;
+        } else if (section == "lookup") {
+            std::vector<std::string>* list = key == "recent.commands"      ? &recentCommands
+                                           : key == "recent.datarefs"      ? &recentDatarefs
+                                           : key == "favourites.commands"  ? &favouriteCommands
+                                           : key == "favourites.datarefs"  ? &favouriteDatarefs
+                                                                           : nullptr;
+            if (list)
+                *list = Utils::SplitWords_cai(value);
         } else if (section == "overlay") {
             if (key == "left" && Utils::ParseInt_cai(value, number)) {
                 overlayLeft = number;
@@ -172,6 +180,19 @@ std::string Settings::ToText_cai() const
         for (const auto& [acf, file] : buttonsByAircraft)
             text += fmt::format("aircraft.{}={}\n", acf, file);
         text += "\n";
+    }
+    if (!recentCommands.empty() || !recentDatarefs.empty() || !favouriteCommands.empty() || !favouriteDatarefs.empty()) {
+        auto lmbda_join = [](const std::vector<std::string>& names) {
+            std::string joined;
+            for (const std::string& n : names)
+                joined += (joined.empty() ? "" : " ") + n;
+            return joined;
+        };
+        text += "[lookup]                  ; the lookup list: names picked last, and the favourites\n";
+        text += fmt::format("recent.commands={}\n", lmbda_join(recentCommands));
+        text += fmt::format("recent.datarefs={}\n", lmbda_join(recentDatarefs));
+        text += fmt::format("favourites.commands={}\n", lmbda_join(favouriteCommands));
+        text += fmt::format("favourites.datarefs={}\n\n", lmbda_join(favouriteDatarefs));
     }
     if (overlaySaved)
         text += fmt::format("[overlay]\nleft={}                  ; where the pickup helper was dragged to (2D)\ntop={}\n\n", overlayLeft, overlayTop);

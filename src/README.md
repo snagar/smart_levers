@@ -29,7 +29,8 @@ Includes are written from `src/`, e.g. `#include "levers/engine/ThrottleWriter.h
 |---|---|
 | `SharedInfo.h` | Fixed values: version, names, window sizes, file and folder names |
 | `Globals` | Runtime values: plugin / X-Plane folders, X-Plane version, VR; the profile folders |
-| `commands/` | X-Plane's Commands.txt and DataRefs.txt as filtered trees (`CommandList`, no X-Plane calls), read once (`XPlaneLists`), drawn (`NameTree`, shared by Events and Sets) |
+| `commands/` | X-Plane's Commands.txt and DataRefs.txt (`CommandList`), read once (`XPlaneLists`); the lookup list - X-Plane's and the cockpit's names, ranked search (`Lookup`, no X-Plane calls), drawn with favourites and recent (`NameLookup`) and X-Plane's tree (`NameTree`); shared by Events and Sets |
+| `aircraft/` | The loaded aircraft's cockpit: switch types (`ManipTypes`, data/sl_manip_types.ini), the .acf's objects and their `ATTR_manip_` lines (`ObjScan`), read in a thread (`Scanner`, `StopThread`), cached in <plugin>/cache (`CockpitCache`), held for the pages (`Cockpit`). From Shared Cockpit; no X-Plane calls |
 | `log/`, `util/` | Log, helpers (from Shared Cockpit) |
 | `settings/` | smart_levers.ini (incl. `[buttons]`: the button profile in use, the default, per aircraft) |
 | `shift/` | `Shift`: the current layer / set, next / previous / hold (no X-Plane); used by levers and Button Shifter |

@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "app/PageContext.h"
-#include "core/commands/CommandList.h"
+#include "core/commands/NameLookup.h"
 #include "levers/model/Profile.h"
 
 namespace sl::pages {
@@ -36,7 +36,7 @@ private:
     void ui_editor_cai(profile::Profile& p, profile::Event& event, const profile::Lever& lever);
     // The command line: the name (the filter while browsing), known or not, Browse, Test.
     void ui_command_line_cai(profile::Profile& p, profile::Event& event);
-    // The command tree (Browse).
+    // The lookup list (Browse).
     void ui_browser_cai(profile::Profile& p, profile::Event& event);
     // Revert / Save.
     void ui_save_bar_cai(profile::Profile& p);
@@ -52,6 +52,7 @@ private:
     char                mCommand[256] = {};   // the command field (the filter while browsing)
     int                 mCommandFor = -2;     // the event mCommand belongs to
     bool                mConfirmDelete = false;
+    ui::NameLookup      mLookup;              // Browse: the lookup list of commands
     double              mConfirmUntil = 0.0;
 };
 

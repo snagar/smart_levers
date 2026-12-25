@@ -29,6 +29,7 @@
 #include "core/Globals.h"
 #include "app/PluginWindow.h"
 #include "app/overlay/PickupOverlay.h"
+#include "core/aircraft/Cockpit.h"
 #include "shifter/engine/ButtonRunner.h"
 #include "shifter/model/ButtonProfileSet.h"
 #include "core/SharedInfo.h"
@@ -53,6 +54,7 @@ std::unique_ptr<PluginWindow>            gWindow;
 std::unique_ptr<sl::PickupOverlay>       gOverlay;       // the pickup helper (after a shift)
 std::unique_ptr<sl::shifter::ButtonProfileSet> gButtons;          // Button Shifter: the button profiles
 std::unique_ptr<sl::shifter::ButtonRunner>     gButtonRunner;     // Button Shifter: its commands, the set in use
+sl::aircraft::Cockpit                          gCockpit;          // the loaded aircraft's cockpit names (lookup lists)
 XPLMCommandRef                           gCmdToggle = nullptr;
 XPLMCommandRef                           gCmdBringWindow = nullptr;
 XPLMCommandRef                           gCmdPause = nullptr;
@@ -137,7 +139,7 @@ void ToggleWindow_cai()
     ImGuiContext* prevContext = ImGui::GetCurrentContext();
     if (!gWindow) {
         const int width = gSettings.window.Width_cai(), height = gSettings.window.Height_cai();
-        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, *gButtons, *gButtonRunner, SetPaused_cai,
+        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, *gButtons, *gButtonRunner, gCockpit, SetPaused_cai,
                                                  SetSizeStep_cai, width, height);
         gWindow->SetVisible(true);          // moves itself into VR when VR is on
         gWindow->BringWindowToFront();
@@ -187,6 +189,7 @@ void ReadAircraft_cai()
             if (c == '\\')
                 c = '/';
         aircraft.acf = acf;
+        gCockpit.AircraftLoaded_cai(user->acfFile, user->displayName);   // read in the background, or from the cache
     }
     aircraft.engines = gThrottles ? gThrottles->Engines_cai() : 0;
     gProfiles->SetAircraft_cai(aircraft);
@@ -206,7 +209,8 @@ float FlightLoop_cai(float, float, int, void*)
             gOverlay->Update_cai(sl::Globals::get_cai().inVr);
     }
     if (gButtonRunner)
-        gButtonRunner->Tick_cai(XPLMGetElapsedTime());     // held buttons repeat (not stopped by Pause: that is for the levers)
+        gButtonRunner->Tick_cai(XPLMGetElapsedTime());
+    gCockpit.Poll_cai();                           // a finished cockpit scan     // held buttons repeat (not stopped by Pause: that is for the levers)
     if (gReshowMain > 0 && --gReshowMain == 0 && gWindow) {
         ImGuiContext* prevContext = ImGui::GetCurrentContext();
         gWindow->SetVisible(true);             // shown again, X-Plane places it in front of me (VR)
@@ -341,7 +345,8 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
     gButtons = std::make_unique<sl::shifter::ButtonProfileSet>(gSettings, globals.buttonProfilesFolder_cai());
     gButtons->Load_cai();
     gButtonRunner = std::make_unique<sl::shifter::ButtonRunner>(*gButtons);
-    gButtonRunner->Register_cai();                      // smart_levers/button/01..16, smart_levers/set/...
+    gButtonRunner->Register_cai();
+    gCockpit.SetFolders_cai(globals.pluginFolder, globals.pluginFolder / std::string(sl::info::kCacheFolder));                      // smart_levers/button/01..16, smart_levers/set/...
     XPLMRegisterFlightLoopCallback(FlightLoop_cai, -1.0f, nullptr);
 
     gCmdToggle = XPLMCreateCommand(sl::info::kCmdToggle.data(), sl::info::kCmdToggleDesc.data());
@@ -367,6 +372,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
 PLUGIN_API void XPluginStop(void)
 {
     XPLMUnregisterFlightLoopCallback(FlightLoop_cai, nullptr);
+    gCockpit.Stop_cai();                                // no scan thread left running (joined here, not at unload)
     gButtonRunner.reset();                              // its commands and dataref go with it
     gButtons.reset();
     for (XPLMCommandRef* cmd : {&gCmdToggle, &gCmdBringWindow, &gCmdPause, &gCmdTextSize}) {

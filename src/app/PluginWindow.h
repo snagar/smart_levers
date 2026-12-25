@@ -27,6 +27,7 @@ class PluginWindow : public ImgWindow {
 public:
     PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
                  engine::ThrottleWriter& throttles, shifter::ButtonProfileSet& buttons, shifter::ButtonRunner& buttonRunner,
+                 aircraft::Cockpit& cockpit,
                  std::function<void(bool)> setPaused, std::function<void(int)> setSizeStep,
                  int width, int height);
     ~PluginWindow() override = default;

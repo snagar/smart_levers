@@ -15,7 +15,7 @@ namespace sl::info {
 
 // --- The plugin --------------------------------------------------------------------
 inline constexpr std::string_view kVersion      = "0.2";     // change before a release
-inline constexpr std::string_view kBuild        = "4";       // iteration, the zip is smart_levers_<version>.<build>.zip
+inline constexpr std::string_view kBuild        = "5";       // iteration, the zip is smart_levers_<version>.<build>.zip
 inline constexpr std::string_view kPluginId     = "smart_levers";   // must match project() in CMakeLists.txt
 inline constexpr std::string_view kPluginName   = "Smart Levers";
 inline constexpr std::string_view kPluginDesc   = "Maps physical levers to one or more X-Plane engine levers";
@@ -83,6 +83,9 @@ inline constexpr std::string_view kSettingsFile    = "smart_levers.ini";   // in
 inline constexpr std::string_view kProfilesFolder  = "profiles";           // <plugin folder>/profiles/, created when missing
 inline constexpr std::string_view kLeverProfiles   = "levers";             // profiles/levers/: Smart Levers profiles
 inline constexpr std::string_view kButtonProfiles  = "buttons";            // profiles/buttons/: Button Shifter profiles
+inline constexpr std::string_view kManipTypesFile = "sl_manip_types.ini";   // cockpit switch types (from Shared Cockpit's)
+inline constexpr int              kManipTypesVersion = 1;
+inline constexpr std::string_view kCacheFolder    = "cache";               // <plugin>/cache: the cockpit scans
 inline constexpr std::string_view kProfileSuffix   = ".json";
 inline constexpr int              kProfileFormat   = 1;                    // "format" in a profile
 

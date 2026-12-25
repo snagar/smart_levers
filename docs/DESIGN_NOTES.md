@@ -210,3 +210,22 @@ the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
 - ButtonRunner: Test_cai(set, slot), IsHeld_cai, DatarefInfo_cai (type, writable, array size, value now),
   ResetCycles_cai (sets moved / deleted / reverted).
 
+## 0.2.5: the lookup list (commands and datarefs), the cockpit scan
+
+- From Shared Cockpit, in src/core/aircraft: ManipTypes, ObjScan, Scanner, StopThread (namespace sl::aircraft;
+  the Category enum moved into ManipTypes; ObjScan also keeps each control's first-line parameters, for 0.2.6).
+  data/sl_manip_types.ini is Shared Cockpit's file with a Smart Levers header (same format, version 1);
+  custom_sl_manip_types.ini replaces it. CMake: installed in the plugin folder, copied after each build, deployed.
+- Cockpit: on aircraft load the .acf's objects are read in a thread; the result is cached in
+  <plugin>/cache/<acf>_<hash of its path>.json and used again while the .acf and every object file keep their size
+  and time. Stopped in XPluginStop.
+- Lookup (sl_core): X-Plane's list + the cockpit's names. A cockpit name with an element ("x[1]") is its own entry
+  (with X-Plane's type and description of x); its label is the cockpit tooltip; a knob's two commands get "+" / "-".
+  Search: every word in label / name / description; score label (6 at start, 5) > last part (4, 3) > name (2) >
+  description (1), +1 cockpit, -2 read-only; ties: shorter name. 200 rows at most, with the total.
+- NameLookup (UI): empty field - Favourites, Recent, In this profile, This cockpit, X-Plane's tree; words - the
+  ranked list. A star per row (lit square = favourite). Kept in smart_levers.ini [lookup] (10 recent, 60 favourites
+  per kind, "name" or "name[1]"). Events and Sets use it in place of the bare tree.
+- Cycle goes on from the dataref's value now when it is in the list (a two-value list is a true toggle), else
+  the first value.
+

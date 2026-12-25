@@ -3,7 +3,8 @@
 // Left: the sets (the one in use: a tick), + New set and Copy. Right: the picked set - its name, move up / down,
 // Delete - and its 16 slots (number, what it does, known to X-Plane or not). A click on a slot opens its editor in
 // the same panel: Nothing / Command (tap, repeat, hold) / Dataref (set, cycle, step; an array element or all), Test,
-// Clear, and Browse: X-Plane's command or dataref tree with a filter (inside the panel: no popup, VR safe).
+// Clear, and Browse: the lookup list - X-Plane's and the cockpit's names, searched by words (inside the panel:
+// no popup, VR safe).
 // Save / Revert at the bottom. Edits work at once; Save writes the file.
 
 #pragma once
@@ -11,6 +12,7 @@
 #include <string>
 
 #include "app/PageContext.h"
+#include "core/commands/NameLookup.h"
 #include "shifter/model/ButtonProfile.h"
 
 namespace sl::shifter {
@@ -62,6 +64,8 @@ private:
     int          mProfileIndex = -1;
     bool         mConfirmDelete = false;
     double       mConfirmUntil = 0.0;
+    ui::NameLookup mCommands;            // Browse: the lookup lists
+    ui::NameLookup mDatarefs;
 };
 
 } // namespace sl::shifter

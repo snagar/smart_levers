@@ -10,8 +10,7 @@
 #include "imgui.h"
 #include "IconsFontAwesome5.h"
 
-#include "core/commands/NameTree.h"
-#include "core/commands/XPlaneLists.h"
+#include "core/commands/NameLookup.h"
 #include "core/ui/Fonts.h"
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
@@ -45,7 +44,10 @@ void ui_label_cai(const char* label, float x)
 
 } // namespace
 
-ButtonSetsPage::ButtonSetsPage(PageContext& context) : mCtx(context)
+ButtonSetsPage::ButtonSetsPage(PageContext& context)
+    : mCtx(context),
+      mCommands(events::LookupKind::Command, context.settings, context.cockpit),
+      mDatarefs(events::LookupKind::Dataref, context.settings, context.cockpit)
 {
 }
 
@@ -414,41 +416,28 @@ void ButtonSetsPage::ui_browser_cai(Action& action)
     const std::string& current = dref ? action.dataref : action.command;
     ImGui::BeginChild("##nameTree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
     const std::string filter(Utils::Trim_cai(mName));
-    // A full name typed that X-Plane knows (an aircraft's own): one click to use it.
-    if (filter.find('/') != std::string::npos && filter.find(' ') == std::string::npos && filter != current) {
-        const bool known = dref ? mCtx.buttonRunner.DatarefInfo_cai(filter).known : mCtx.buttonRunner.KnowsCommand_cai(filter);
-        if (known && ImGui::Selectable(fmt::format(ICON_FA_CHECK " use {} (typed)", filter).c_str()))
-            UseName_cai(action, filter);
-    }
     // The names this profile uses already.
     std::vector<std::string> used;
     if (const ButtonProfile* p = mCtx.buttons.Active_cai())
         for (const ButtonSet& set : p->sets)
             for (const Action& a : set.slots)
                 if (a.kind == action.kind) {
-                    const std::string& n = dref ? a.dataref : a.command;
+                    const std::string n = dref ? (a.index >= 0 ? fmt::format("{}[{}]", a.dataref, a.index) : a.dataref) : a.command;
                     if (!n.empty() && std::find(used.begin(), used.end(), n) == used.end())
                         used.push_back(n);
                 }
-    if (!used.empty()) {
-        ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-        if (ImGui::TreeNode("In this profile")) {
-            for (const std::string& n : used)
-                if (ImGui::Selectable(n.c_str(), n == current))
-                    UseName_cai(action, n);
-            ImGui::TreePop();
-        }
-    }
-    bool loaded = false;
-    const events::CommandList& list = dref ? events::XPlaneDatarefs_cai(loaded) : events::XPlaneCommands_cai(loaded);
-    if (!loaded) {
-        ui::ui_wrapped_text_cai(fmt::format("X-Plane's {} could not be read (see the log): type the full name above.",
-                                            dref ? "DataRefs.txt" : "Commands.txt"),
-                                &ui::theme::kChangedText);
-    } else {
-        std::string picked;
-        if (ui::ui_name_tree_cai(list, filter, current, picked))
-            UseName_cai(action, picked);
+    auto lmbda_knows = [this, dref](const std::string& name) {
+        std::string plain;
+        int index = -1;
+        events::SplitIndex_cai(name, plain, index);
+        return dref ? mCtx.buttonRunner.DatarefInfo_cai(plain).known : mCtx.buttonRunner.KnowsCommand_cai(plain);
+    };
+    const std::string shown = dref && action.index >= 0 ? fmt::format("{}[{}]", current, action.index) : current;
+    ui::NameLookup::Pick pick;
+    if ((dref ? mDatarefs : mCommands).ui_draw_cai(filter, shown, used, lmbda_knows, pick)) {
+        UseName_cai(action, pick.name);
+        if (dref && pick.index >= 0)
+            action.index = pick.index;                     // the cockpit names an element: "...[1]"
     }
     ImGui::EndChild();
 }

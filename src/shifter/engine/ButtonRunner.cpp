@@ -224,7 +224,7 @@ void ButtonRunner::RunDataref_cai(int setIndex, int slot, const Action& action)
     double value = 0.0;
     switch (action.mode) {
         case DrefMode::Set:   value = action.values.empty() ? 0.0 : action.values.front(); break;
-        case DrefMode::Cycle: value = CycleNext_cai(action.values, mCycle[setIndex * kSlots + slot]); break;
+        case DrefMode::Cycle: value = CycleNext_cai(action.values, mCycle[setIndex * kSlots + slot], lmbda_read()); break;
         case DrefMode::Step:  value = StepValue_cai(lmbda_read(), action.step, action.min, action.max, action.wrap); break;
     }
     // Write it: a plain dataref (double, float or int: whatever it offers), or an element of an array, or all of them.

@@ -26,11 +26,12 @@ namespace sl {
 
 PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
                            engine::ThrottleWriter& throttles, shifter::ButtonProfileSet& buttons, shifter::ButtonRunner& buttonRunner,
+                           aircraft::Cockpit& cockpit,
                            std::function<void(bool)> setPaused,
                            std::function<void(int)> setSizeStep, int width, int height)
     : ImgWindow(WindowGeometry::Centered(width, height, xplm_WindowDecorationRoundRectangle), xplm_WindowDecorationRoundRectangle,
                 xplm_WindowLayerFloatingWindows),
-      mCtx{profiles, settings, axes, throttles, buttons, buttonRunner, {}, std::move(setPaused), std::move(setSizeStep), {}, {}, false},
+      mCtx{profiles, settings, axes, throttles, buttons, buttonRunner, cockpit, {}, std::move(setPaused), std::move(setSizeStep), {}, {}, false},
       mProfiles(mCtx),
       mLevers(mCtx),
       mMappings(mCtx),

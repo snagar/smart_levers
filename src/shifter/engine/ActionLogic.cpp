@@ -8,10 +8,18 @@
 namespace sl::shifter {
 
 // The next value of a cycle.
-double CycleNext_cai(const std::vector<double>& values, int& index)
+double CycleNext_cai(const std::vector<double>& values, int& index, std::optional<double> current)
 {
     if (values.empty())
         return 0.0;
+    if (current) {
+        index = -1;                                        // not in the list: the first value
+        for (std::size_t i = 0; i < values.size(); ++i)
+            if (std::abs(values[i] - *current) <= 1e-4 * std::max(1.0, std::abs(values[i]))) {
+                index = static_cast<int>(i);
+                break;
+            }
+    }
     index = index < 0 || index + 1 >= static_cast<int>(values.size()) ? 0 : index + 1;   // the first press: the first value
     return values[static_cast<std::size_t>(index)];
 }

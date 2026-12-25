@@ -15,6 +15,7 @@
 #     libs/fmt/            {fmt} (include/ + src/)
 #     libs/json/           nlohmann/json (include/nlohmann/json.hpp)
 #     libs/fonts/          IconsFontAwesome5.h + fa-solid-900.inc
+#   data/sl_manip_types.ini: shipped in the plugin folder (install, post-build copy, deploy)
 #
 #  Build (Linux, Windows, macOS - the same commands):
 #     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -140,6 +141,19 @@ set(SL_CORE_SOURCES
     src/core/shift/Shift.h
     src/core/commands/CommandList.cpp
     src/core/commands/CommandList.h
+    src/core/commands/Lookup.cpp
+    src/core/commands/Lookup.h
+    src/core/aircraft/StopThread.h
+    src/core/aircraft/ManipTypes.cpp
+    src/core/aircraft/ManipTypes.h
+    src/core/aircraft/ObjScan.cpp
+    src/core/aircraft/ObjScan.h
+    src/core/aircraft/Scanner.cpp
+    src/core/aircraft/Scanner.h
+    src/core/aircraft/CockpitCache.cpp
+    src/core/aircraft/CockpitCache.h
+    src/core/aircraft/Cockpit.cpp
+    src/core/aircraft/Cockpit.h
     src/shifter/model/ButtonProfile.cpp
     src/shifter/model/ButtonProfile.h
     src/shifter/model/ButtonProfileSet.cpp
@@ -168,6 +182,8 @@ if(SL_BUILD_TOOLS)
         target_compile_options(sl_profile_test PRIVATE -Wall -Wextra -Wshadow)
     endif()
     set_target_properties(sl_profile_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${SL_OUT_DIR}/tools")
+    # The test reads the shipped switch types file from the repository.
+    target_compile_definitions(sl_profile_test PRIVATE SL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 endif()
 
 if(NOT SL_BUILD_PLUGIN)
@@ -304,6 +320,8 @@ add_library(${PROJECT_NAME} MODULE
     src/shifter/pages/ButtonTestPage.h
     src/core/commands/NameTree.cpp
     src/core/commands/NameTree.h
+    src/core/commands/NameLookup.cpp
+    src/core/commands/NameLookup.h
     src/core/commands/XPlaneLists.cpp
     src/core/commands/XPlaneLists.h
     # Shared by several screens (the rest of shared/ is in sl_core)
@@ -364,6 +382,16 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${SL_OUT_DIR}/${PROJECT_NAME}/${SL_PLATFORM_DIR}")
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION "${PROJECT_NAME}/${SL_PLATFORM_DIR}")
 
+# --- Data files shipped in the plugin folder (next to the platform folders) -----------
+# data/sl_manip_types.ini: the cockpit switch types the lookup lists read (from Shared Cockpit's).
+set(SL_DATA_FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/sl_manip_types.ini")
+install(FILES ${SL_DATA_FILES} DESTINATION "${PROJECT_NAME}")
+foreach(_sl_data IN LISTS SL_DATA_FILES)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_sl_data}" "${SL_OUT_DIR}/${PROJECT_NAME}/"
+        VERBATIM)
+endforeach()
+
 # --- Deploy into local X-Plane installations (after every build) --------------------
 # Copies the plugin to <XP root>/Resources/plugins/smart_levers/ for each root in
 # SL_DEPLOY_XP_ROOTS that exists. -DSL_DEPLOY=OFF to disable. The profiles folder and
@@ -398,17 +426,23 @@ foreach(_root IN LISTS XP_ROOTS)
         file(MAKE_DIRECTORY "${_dest}")
         configure_file("${PLUGIN_FILE}" "${_dest}/${_name}.tmp" COPYONLY)
         file(RENAME "${_dest}/${_name}.tmp" "${_dest}/${_name}")
+        string(REPLACE "|" ";" _data "${DATA_FILES}")
+        foreach(_file IN LISTS _data)
+            file(COPY "${_file}" DESTINATION "${_plugins}/${PLUGIN_NAME}")   # e.g. sl_manip_types.ini
+        endforeach()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
     endif()
 endforeach()
 ]=])
     string(REPLACE ";" "|" _sl_roots_arg "${SL_DEPLOY_XP_ROOTS}")
+    string(REPLACE ";" "|" _sl_data_arg "${SL_DATA_FILES}")
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND "${CMAKE_COMMAND}"
             "-DXP_ROOTS=${_sl_roots_arg}"
             "-DPLUGIN_FILE=$<TARGET_FILE:${PROJECT_NAME}>"
             "-DPLUGIN_NAME=${PROJECT_NAME}"
             "-DPLATFORM_DIR=${SL_PLATFORM_DIR}"
+            "-DDATA_FILES=${_sl_data_arg}"
             -P "${_sl_deploy_script}"
         COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
         VERBATIM)
