@@ -27,7 +27,7 @@
 #include "levers/engine/HandleWriter.h"
 #include "levers/engine/WriterStatus.h"
 #include "levers/engine/LeverMath.h"
-#include "levers/engine/Shift.h"
+#include "core/shift/Shift.h"
 #include "levers/model/Profile.h"
 
 namespace sl::engine {
@@ -52,7 +52,7 @@ public:
     // The lever events (ticked and stopped with the levers).
     EventRunner& Events_cai() { return mEvents; }
     // The shift layer (the commands move it; the writers follow it).
-    levers::Shift& Shift_cai() { return mShift; }
+    Shift& Shift_cai() { return mShift; }
     // The layer written now (inside the active profile's layers).
     int Layer_cai() const { return mStatus.layer; }
 
@@ -75,7 +75,7 @@ private:
     HandleWriter                         mProp;                  // the prop handles (no override)
     HandleWriter                         mMixture;               // the mixture handles (no override)
     EventRunner                          mEvents;                // the lever events: commands
-    levers::Shift                        mShift;                 // the shift layer
+    Shift                        mShift;                 // the shift layer
     const profile::Profile*              mShiftProfile = nullptr; // a new profile starts in layer 1
     int                                  mLayer = 0;             // the layer written last frame (0: none yet)
     std::array<levers::Pickup, info::kMaxEngines> mPickup{};     // after a shift: waits for the lever

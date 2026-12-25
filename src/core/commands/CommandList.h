@@ -4,6 +4,8 @@
 // spaces, the description. The tree splits each name at '/': sim > engines > thrust_reverse_toggle.
 // The filter takes words in any order ("rev thrust"); a command matches when its name or description has
 // every word (any case). Plain C++ (no X-Plane): whether X-Plane knows a command is asked by the page.
+// The same list reads X-Plane's DataRefs.txt (Datarefs::Yes): tab separated - name, type, writable (y/n), units,
+// description; the first line (the file's version) is skipped.
 
 #pragma once
 
@@ -16,6 +18,8 @@ namespace sl::events {
 struct CommandInfo {
     std::string name;           // "sim/engines/thrust_reverse_toggle"
     std::string description;    // "Toggle thrust reversers."
+    std::string type;           // datarefs: "float[8]", "int", "double" (commands: empty)
+    bool        writable = true;// datarefs: "y" in DataRefs.txt
 };
 
 // One node of the tree: a folder (children) or a command (command >= 0).
@@ -27,10 +31,13 @@ struct CommandNode {
 
 class CommandList {
 public:
+    enum class Datarefs { No, Yes };
     // Reads `file`; false when it cannot be read (the list stays empty).
-    bool Load_cai(const std::filesystem::path& file);
+    bool Load_cai(const std::filesystem::path& file, Datarefs datarefs = Datarefs::No);
     // Reads the lines of `text` (the file's content).
-    void Parse_cai(const std::string& text);
+    void Parse_cai(const std::string& text, Datarefs datarefs = Datarefs::No);
+    // The entry named `name` (nullptr: not in the list).
+    const CommandInfo* Find_cai(const std::string& name) const;
     const std::vector<CommandInfo>& All_cai() const { return mAll; }
     // True when `index` matches the filter `words` (already lower case, split).
     bool Matches_cai(int index, const std::vector<std::string>& words) const;

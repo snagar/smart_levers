@@ -13,6 +13,8 @@
 #include "levers/engine/ThrottleWriter.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileSet.h"
+#include "shifter/engine/ButtonRunner.h"
+#include "shifter/model/ButtonProfileSet.h"
 #include "core/settings/Settings.h"
 #include "core/ui/Clipboard.h"
 #include "core/ui/Fonts.h"
@@ -23,17 +25,22 @@
 namespace sl {
 
 PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& settings, engine::Axes& axes,
-                           engine::ThrottleWriter& throttles, std::function<void(bool)> setPaused,
+                           engine::ThrottleWriter& throttles, shifter::ButtonProfileSet& buttons, shifter::ButtonRunner& buttonRunner,
+                           std::function<void(bool)> setPaused,
                            std::function<void(int)> setSizeStep, int width, int height)
     : ImgWindow(WindowGeometry::Centered(width, height, xplm_WindowDecorationRoundRectangle), xplm_WindowDecorationRoundRectangle,
                 xplm_WindowLayerFloatingWindows),
-      mCtx{profiles, settings, axes, throttles, {}, std::move(setPaused), std::move(setSizeStep), {}, {}, false},
+      mCtx{profiles, settings, axes, throttles, buttons, buttonRunner, {}, std::move(setPaused), std::move(setSizeStep), {}, {}, false},
       mProfiles(mCtx),
       mLevers(mCtx),
       mMappings(mCtx),
       mLive(mCtx),
       mEvents(mCtx),
-      mAbout(mCtx)
+      mAbout(mCtx),
+      mHome(mCtx),
+      mButtonProfiles(mCtx),
+      mButtonSets(mCtx),
+      mButtonTest(mCtx)
 {
     ui::InstallClipboard_cai();                     // Linux: Ctrl+C / Ctrl+V reach the system clipboard
     SetWindowTitle(fmt::format("{} {}.{}", info::kPluginName, info::kVersion, info::kBuild));
@@ -42,6 +49,9 @@ PluginWindow::PluginWindow(profile::ProfileSet& profiles, settings::Settings& se
     mCtx.show = lmbda_show;
     auto lmbda_openAbout = [this]() { mAbout.Open_cai(); };
     mProfiles.SetOpenAbout_cai(lmbda_openAbout);
+    mHome.SetOpenAbout_cai(lmbda_openAbout);
+    auto lmbda_openSlot = [this](int setIndex, int slot) { mButtonSets.OpenSlot_cai(setIndex, slot); };
+    mButtonTest.SetOpenSlot_cai(lmbda_openSlot);
     // The ImgWindow constructor leaves this window's ImGui context current.
     ImGui::GetIO().IniFilename = nullptr;          // no imgui.ini in X-Plane's folder
     ui::theme::ApplyBaseStyle_cai();
@@ -83,9 +93,16 @@ void PluginWindow::buildInterface()
 {
     // Every text of the window at the size step's base size (13 px, or 15 px when "larger").
     fonts::PushRole_cai(fonts::Role::Regular);
-    if (!mCtx.updating && mPage != Page::Profiles)
+    const bool buttonStep = mPage == Page::ButtonProfiles || mPage == Page::ButtonSets || mPage == Page::ButtonTest;
+    const bool leverStep = mPage != Page::Home && !buttonStep;
+    if (leverStep && !mCtx.updating && mPage != Page::Profiles)
         mPage = Page::Profiles;                     // the other steps open only in update mode
-    ui_steps_cai();
+    if (buttonStep && mPage != Page::ButtonProfiles && !mCtx.buttons.Active_cai())
+        mPage = Page::ButtonProfiles;               // Sets and Test need a button profile in use
+    if (buttonStep)
+        ui_button_steps_cai();
+    else if (leverStep)
+        ui_steps_cai();
     const float statusH = ImGui::GetFrameHeightWithSpacing() + 2.0f;
     ImGui::BeginChild("##page", ImVec2(0.0f, -statusH));
     switch (mPage) {
@@ -94,11 +111,23 @@ void PluginWindow::buildInterface()
         case Page::Mappings: mMappings.ui_draw_cai(); break;
         case Page::Live:     mLive.ui_draw_cai();     break;
         case Page::Events:   mEvents.ui_draw_cai();   break;
+        case Page::Home:     mHome.ui_draw_cai();     break;
+        case Page::ButtonProfiles: mButtonProfiles.ui_draw_cai(); break;
+        case Page::ButtonSets:     mButtonSets.ui_draw_cai();     break;
+        case Page::ButtonTest:     mButtonTest.ui_draw_cai();     break;
     }
     ImGui::EndChild();
     ui_status_cai();
     mAbout.ui_draw_cai();
     fonts::PopRole_cai();
+}
+
+// The Home icon: back to Home.
+void PluginWindow::ui_home_icon_cai()
+{
+    if (ui::ui_square_icon_button_cai("##home", ICON_FA_HOME, ImGui::GetFrameHeight()))
+        ShowPage_cai(Page::Home);
+    ui::ui_tip_cai("Home: Smart Levers, Button Shifter, About");
 }
 
 // The step strip.
@@ -121,10 +150,31 @@ void PluginWindow::ui_steps_cai()
         {"Check live", liveDone, mCtx.updating, kWhy},
         {"Events", eventsDone, mCtx.updating, kWhy},
     };
+    ui_home_icon_cai();
+    ImGui::SameLine();
     const int current = static_cast<int>(mPage);
     const int clicked = ui::ui_step_strip_cai(steps, 5, current);
     if (clicked >= 0 && clicked <= 4 && clicked != current)
         ShowPage_cai(static_cast<Page>(clicked));
+}
+
+// The Button Shifter's step strip.
+void PluginWindow::ui_button_steps_cai()
+{
+    const shifter::ButtonProfile* p = mCtx.buttons.Active_cai();
+    constexpr const char* kWhy = "Pick a button profile and press Activate to open this step";
+    const ui::Step steps[] = {
+        {"Button profile", p != nullptr, true},
+        {"Sets", p && p->UsedSlots_cai() > 0, p != nullptr, kWhy},
+        {"Test", mCtx.buttonRunner.LastSlot_cai() > 0, p != nullptr, kWhy},
+    };
+    ui_home_icon_cai();
+    ImGui::SameLine();
+    const int first = static_cast<int>(Page::ButtonProfiles);
+    const int current = static_cast<int>(mPage) - first;
+    const int clicked = ui::ui_step_strip_cai(steps, 3, current);
+    if (clicked >= 0 && clicked <= 2 && clicked != current)
+        ShowPage_cai(static_cast<Page>(first + clicked));
 }
 
 // The status line: running or paused, and the last message.
@@ -170,23 +220,43 @@ void PluginWindow::ui_status_cai()
     const char* sizeLabel = last ? "A-##size" : "A+##size";
     const float sizeW = ImGui::CalcTextSize("A+").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const float lineEnd = ImGui::GetContentRegionMax().x;
-    // The shift layer badge (profiles with 2+ layers): "L2/3"; a click = the next layer.
+    // The badge before it: on Smart Levers' pages the shift layer ("L2/3", profiles with 2+ layers), on the
+    // Button Shifter page the set ("S2/3 ALT", button profiles with 2+ sets); a click = the next one.
     const profile::Profile* active = mCtx.profiles.Active_cai();
     const int layers = active ? active->layers : 1;
-    const std::string layerLabel = fmt::format(ICON_FA_LAYER_GROUP " L{}/{}##layer", mCtx.throttles.Layer_cai(), layers);
-    const bool showLayer = mPage == Page::Mappings || mPage == Page::Live || mPage == Page::Events;   // from Mappings on
-    const float layerW = layers > 1 && showLayer ? ImGui::CalcTextSize(ICON_FA_LAYER_GROUP " L4/4").x + ImGui::GetStyle().FramePadding.x * 2.0f
-                                          + ImGui::GetStyle().ItemSpacing.x
-                                    : 0.0f;
-    const float textW = std::max(40.0f, lineEnd - ImGui::GetCursorPosX() - sizeW - layerW - ImGui::GetStyle().ItemSpacing.x);
+    const shifter::ButtonProfile* buttons = mCtx.buttons.Active_cai();
+    const int sets = buttons ? static_cast<int>(buttons->sets.size()) : 1;
+    const bool showLayer = layers > 1 && (mPage == Page::Mappings || mPage == Page::Live || mPage == Page::Events);
+    const bool showSet = sets > 1 && (mPage == Page::ButtonProfiles || mPage == Page::ButtonSets || mPage == Page::ButtonTest);
+    std::string badge;
+    if (showLayer)
+        badge = fmt::format(ICON_FA_LAYER_GROUP " L{}/{}##badge", mCtx.throttles.Layer_cai(), layers);
+    else if (showSet) {
+        const int set = mCtx.buttonRunner.Set_cai();
+        std::string name = buttons->sets[static_cast<std::size_t>(set - 1)].name;
+        if (name.size() > 8)
+            name = name.substr(0, 8);
+        badge = fmt::format(ICON_FA_TH_LARGE " S{}/{} {}##badge", set, sets, name);
+    }
+    const float badgeW = badge.empty() ? 0.0f
+                                       : ImGui::CalcTextSize(showSet ? ICON_FA_TH_LARGE " S20/20 WWWWWWWW" : ICON_FA_LAYER_GROUP " L4/4").x
+                                             + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    const float textW = std::max(40.0f, lineEnd - ImGui::GetCursorPosX() - sizeW - badgeW - ImGui::GetStyle().ItemSpacing.x);
     const float textX = ImGui::GetCursorPosX();
-    if (layers > 1 && showLayer) {
-        ImGui::SetCursorPosX(lineEnd - sizeW - layerW);
-        if (ui::ui_color_button_cai(layerLabel.c_str(), ImVec2(layerW - ImGui::GetStyle().ItemSpacing.x, 0), ui::theme::kChanged))
-            mCtx.throttles.Shift_cai().Next_cai(layers);
-        ui::ui_tip_cai(fmt::format("Shift layer {} of {}: the levers drive this layer's mappings. Click, or the command "
-                                  "smart_levers/shift/next, for the next layer.",
-                                  mCtx.throttles.Layer_cai(), layers));
+    if (!badge.empty()) {
+        ImGui::SetCursorPosX(lineEnd - sizeW - badgeW);
+        if (ui::ui_color_button_cai(badge.c_str(), ImVec2(badgeW - ImGui::GetStyle().ItemSpacing.x, 0), ui::theme::kChanged)) {
+            if (showLayer)
+                mCtx.throttles.Shift_cai().Next_cai(layers);
+            else
+                mCtx.buttonRunner.Shift_cai().Next_cai(sets);
+        }
+        ui::ui_tip_cai(showLayer ? fmt::format("Shift layer {} of {}: the levers drive this layer's mappings. Click, or the command "
+                                               "smart_levers/shift/next, for the next layer.",
+                                               mCtx.throttles.Layer_cai(), layers)
+                                 : fmt::format("Button set {} of {}: the slots run this set's actions. Click, or the command "
+                                               "smart_levers/set/next, for the next set.",
+                                               mCtx.buttonRunner.Set_cai(), sets));
         ImGui::SameLine();
     }
     ImGui::SetCursorPosX(lineEnd - sizeW);

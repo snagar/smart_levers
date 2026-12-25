@@ -20,6 +20,8 @@
 #include "levers/engine/LeverMath.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileSet.h"
+#include "core/commands/NameTree.h"
+#include "core/commands/XPlaneLists.h"
 #include "core/ui/Fonts.h"
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
@@ -115,15 +117,6 @@ void EventsPage::ui_draw_cai()
     if (!p) {
         ui::ui_wrapped_text_cai("First pick a profile and press Update (step 1).", &ui::theme::kChangedText);
         return;
-    }
-    if (!mCommandsTried) {                                 // X-Plane's Commands.txt, once
-        mCommandsTried = true;
-        const auto file = Globals::get_cai().xplaneFolder / "Resources" / "plugins" / "Commands.txt";
-        mCommandsLoaded = mCommands.Load_cai(file);
-        if (mCommandsLoaded)
-            LOG_INFO("commands: {} read from {}", mCommands.All_cai().size(), file.string());
-        else
-            LOG_WARN("commands: {} cannot be read - the command tree is empty; type a command's name", file.string());
     }
     if (!p->FindLever_cai(mLever))
         mLever = p->levers.empty() ? std::string() : p->levers.front().id;
@@ -593,7 +586,6 @@ void EventsPage::ui_browser_cai(profile::Profile& p, profile::Event& event)
 {
     ImGui::BeginChild("##commandTree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
     const std::string filter(Utils::Trim_cai(mCommand));
-    const std::vector<std::string> words = events::CommandList::Words_cai(filter);
     // A full name typed that X-Plane knows (an aircraft's own command): one click to use it.
     if (filter.find('/') != std::string::npos && filter.find(' ') == std::string::npos
         && mCtx.throttles.Events_cai().Find_cai(filter) != nullptr && filter != event.command) {
@@ -614,67 +606,17 @@ void EventsPage::ui_browser_cai(profile::Profile& p, profile::Event& event)
             ImGui::TreePop();
         }
     }
-    if (!mCommandsLoaded) {
+    bool loaded = false;
+    const events::CommandList& commands = events::XPlaneCommands_cai(loaded);
+    if (!loaded) {
         ui::ui_wrapped_text_cai("X-Plane's Commands.txt could not be read (see the log): type the command's full name above.",
                                 &ui::theme::kChangedText);
     } else {
-        const events::CommandNode tree = mCommands.Tree_cai(filter);
-        if (tree.children.empty())
-            ImGui::TextDisabled("No command matches \"%s\".", filter.c_str());
-        for (const events::CommandNode& child : tree.children)
-            ui_tree_node_cai(child, event, !words.empty(), words);
+        std::string picked;
+        if (ui::ui_name_tree_cai(commands, filter, event.command, picked))
+            UseCommand_cai(event, picked);
     }
     ImGui::EndChild();
-}
-
-// One folder or command of the tree; `open`: folders open (a filter is set).
-void EventsPage::ui_tree_node_cai(const events::CommandNode& node, profile::Event& event, bool open,
-                                  const std::vector<std::string>& words)
-{
-    if (node.command < 0) {
-        if (open)
-            ImGui::SetNextItemOpen(true);
-        if (ImGui::TreeNode(node.label.c_str())) {
-            for (const events::CommandNode& child : node.children)
-                ui_tree_node_cai(child, event, open, words);
-            ImGui::TreePop();
-        }
-        return;
-    }
-    const events::CommandInfo& info = mCommands.All_cai()[static_cast<std::size_t>(node.command)];
-    ImGui::PushID(node.command);
-    const ImVec2 start = ImGui::GetCursorPos();
-    if (ImGui::Selectable("##cmd", info.name == event.command, ImGuiSelectableFlags_AllowOverlap))
-        UseCommand_cai(event, info.name);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", info.name.c_str());
-    ImGui::SetCursorPos(start);
-    // The label, the parts that match the filter in bold.
-    std::string lower = node.label;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    std::vector<bool> bold(lower.size(), false);
-    for (const std::string& w : words)
-        for (std::size_t at = lower.find(w); !w.empty() && at != std::string::npos; at = lower.find(w, at + 1))
-            std::fill(bold.begin() + static_cast<long>(at), bold.begin() + static_cast<long>(std::min(lower.size(), at + w.size())), true);
-    std::size_t i = 0;
-    while (i < lower.size()) {
-        std::size_t j = i;
-        while (j < lower.size() && bold[j] == bold[i])
-            ++j;
-        if (i > 0)
-            ImGui::SameLine(0.0f, 0.0f);
-        if (bold[i])
-            fonts::PushRole_cai(fonts::Role::Bold);
-        ImGui::TextUnformatted(node.label.c_str() + i, node.label.c_str() + j);
-        if (bold[i])
-            fonts::PopRole_cai();
-        i = j;
-    }
-    if (!info.description.empty()) {
-        ImGui::SameLine();
-        ui::ui_text_ellipsis_cai(info.description, std::max(20.0f, ImGui::GetContentRegionAvail().x), &ui::theme::kTextDim);
-    }
-    ImGui::PopID();
 }
 
 // Sets `event`'s command.

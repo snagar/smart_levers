@@ -29,6 +29,8 @@
 #include "core/Globals.h"
 #include "app/PluginWindow.h"
 #include "app/overlay/PickupOverlay.h"
+#include "shifter/engine/ButtonRunner.h"
+#include "shifter/model/ButtonProfileSet.h"
 #include "core/SharedInfo.h"
 #include "levers/engine/Axes.h"
 #include "levers/engine/ThrottleWriter.h"
@@ -49,6 +51,8 @@ sl::engine::Axes                         gAxes;          // the joystick axes, r
 std::unique_ptr<sl::engine::ThrottleWriter> gThrottles;  // writes the throttles while enabled
 std::unique_ptr<PluginWindow>            gWindow;
 std::unique_ptr<sl::PickupOverlay>       gOverlay;       // the pickup helper (after a shift)
+std::unique_ptr<sl::shifter::ButtonProfileSet> gButtons;          // Button Shifter: the button profiles
+std::unique_ptr<sl::shifter::ButtonRunner>     gButtonRunner;     // Button Shifter: its commands, the set in use
 XPLMCommandRef                           gCmdToggle = nullptr;
 XPLMCommandRef                           gCmdBringWindow = nullptr;
 XPLMCommandRef                           gCmdPause = nullptr;
@@ -133,7 +137,8 @@ void ToggleWindow_cai()
     ImGuiContext* prevContext = ImGui::GetCurrentContext();
     if (!gWindow) {
         const int width = gSettings.window.Width_cai(), height = gSettings.window.Height_cai();
-        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, SetPaused_cai, SetSizeStep_cai, width, height);
+        gWindow = std::make_unique<PluginWindow>(*gProfiles, gSettings, gAxes, *gThrottles, *gButtons, *gButtonRunner, SetPaused_cai,
+                                                 SetSizeStep_cai, width, height);
         gWindow->SetVisible(true);          // moves itself into VR when VR is on
         gWindow->BringWindowToFront();
         LOG_DEBUG("window created {} x {} (in VR: {})", width, height, gWindow->IsInVR());
@@ -185,6 +190,8 @@ void ReadAircraft_cai()
     }
     aircraft.engines = gThrottles ? gThrottles->Engines_cai() : 0;
     gProfiles->SetAircraft_cai(aircraft);
+    if (gButtons && !aircraft.acf.empty())
+        gButtons->AircraftLoaded_cai(aircraft.acf);     // its own button profile, or the default
 }
 
 // Every frame: the axes, then the throttles; then window actions asked for while it drew.
@@ -198,6 +205,8 @@ float FlightLoop_cai(float, float, int, void*)
         if (gOverlay)
             gOverlay->Update_cai(sl::Globals::get_cai().inVr);
     }
+    if (gButtonRunner)
+        gButtonRunner->Tick_cai(XPLMGetElapsedTime());     // held buttons repeat (not stopped by Pause: that is for the levers)
     if (gReshowMain > 0 && --gReshowMain == 0 && gWindow) {
         ImGuiContext* prevContext = ImGui::GetCurrentContext();
         gWindow->SetVisible(true);             // shown again, X-Plane places it in front of me (VR)
@@ -231,7 +240,7 @@ int ShiftHandler_cai(XPLMCommandRef, XPLMCommandPhase phase, void* refcon)
         return 0;
     const sl::profile::Profile* p = gProfiles ? gProfiles->Active_cai() : nullptr;
     const int layers = p ? p->layers : 1;
-    sl::levers::Shift& shift = gThrottles->Shift_cai();
+    sl::Shift& shift = gThrottles->Shift_cai();
     const int before = shift.Layer_cai();
     if (phase == xplm_CommandBegin) {
         switch (command->action) {
@@ -329,6 +338,10 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
         LOG_INFO("{} lever profile(s) moved to {} (0.2 layout)", moved, globals.profilesFolder_cai().string());
     gProfiles = std::make_unique<sl::profile::ProfileSet>(gSettings, globals.profilesFolder_cai());
     gProfiles->Load_cai();
+    gButtons = std::make_unique<sl::shifter::ButtonProfileSet>(gSettings, globals.buttonProfilesFolder_cai());
+    gButtons->Load_cai();
+    gButtonRunner = std::make_unique<sl::shifter::ButtonRunner>(*gButtons);
+    gButtonRunner->Register_cai();                      // smart_levers/button/01..16, smart_levers/set/...
     XPLMRegisterFlightLoopCallback(FlightLoop_cai, -1.0f, nullptr);
 
     gCmdToggle = XPLMCreateCommand(sl::info::kCmdToggle.data(), sl::info::kCmdToggleDesc.data());
@@ -354,6 +367,8 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc)
 PLUGIN_API void XPluginStop(void)
 {
     XPLMUnregisterFlightLoopCallback(FlightLoop_cai, nullptr);
+    gButtonRunner.reset();                              // its commands and dataref go with it
+    gButtons.reset();
     for (XPLMCommandRef* cmd : {&gCmdToggle, &gCmdBringWindow, &gCmdPause, &gCmdTextSize}) {
         if (*cmd) {
             XPLMUnregisterCommandHandler(*cmd, CommandHandler_cai, 1, nullptr);
@@ -399,6 +414,8 @@ PLUGIN_API void XPluginDisable(void)
 {
     // No drawing happens while disabled, so the window can be deleted directly.
     gOverlay.reset();                               // it refers to the writer: gone first
+    if (gButtonRunner)
+        gButtonRunner->StopAll_cai();               // no button command stays held
     if (gThrottles)
         gThrottles->Release_cai("the plugin was disabled");
     gThrottles.reset();

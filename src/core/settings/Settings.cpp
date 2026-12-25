@@ -113,6 +113,13 @@ void Settings::FromText_cai(const std::string& text)
         } else if (section == "profiles") {
             if (key == "active")
                 activeProfile = value;
+        } else if (section == "buttons") {
+            if (key == "active")
+                buttonsActive = value;
+            else if (key == "default")
+                buttonsDefault = value;
+            else if (key.rfind("aircraft.", 0) == 0 && key.size() > 9 && !value.empty())
+                buttonsByAircraft[key.substr(9)] = value;
         } else if (section == "overlay") {
             if (key == "left" && Utils::ParseInt_cai(value, number)) {
                 overlayLeft = number;
@@ -156,6 +163,16 @@ std::string Settings::ToText_cai() const
     text += "\n";
     text += "[profiles]\n";
     text += fmt::format("active={}\n\n", activeProfile);
+    if (!buttonsActive.empty() || !buttonsDefault.empty() || !buttonsByAircraft.empty()) {
+        text += "[buttons]\n";
+        if (!buttonsActive.empty())
+            text += fmt::format("active={}\n", buttonsActive);
+        if (!buttonsDefault.empty())
+            text += fmt::format("default={}\n", buttonsDefault);
+        for (const auto& [acf, file] : buttonsByAircraft)
+            text += fmt::format("aircraft.{}={}\n", acf, file);
+        text += "\n";
+    }
     if (overlaySaved)
         text += fmt::format("[overlay]\nleft={}                  ; where the pickup helper was dragged to (2D)\ntop={}\n\n", overlayLeft, overlayTop);
     text += "[run]\n";

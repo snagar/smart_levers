@@ -136,10 +136,18 @@ set(SL_CORE_SOURCES
     src/levers/model/ProfileSet.h
     src/levers/engine/LeverMath.cpp
     src/levers/engine/LeverMath.h
-    src/levers/engine/Shift.cpp
-    src/levers/engine/Shift.h
+    src/core/shift/Shift.cpp
+    src/core/shift/Shift.h
     src/core/commands/CommandList.cpp
     src/core/commands/CommandList.h
+    src/shifter/model/ButtonProfile.cpp
+    src/shifter/model/ButtonProfile.h
+    src/shifter/model/ButtonProfileSet.cpp
+    src/shifter/model/ButtonProfileSet.h
+    src/shifter/model/ButtonStore.cpp
+    src/shifter/model/ButtonStore.h
+    src/shifter/engine/ActionLogic.cpp
+    src/shifter/engine/ActionLogic.h
     src/levers/engine/EventLogic.cpp
     src/levers/engine/EventLogic.h)
 add_library(sl_core STATIC ${SL_CORE_SOURCES})
@@ -286,10 +294,24 @@ add_library(${PROJECT_NAME} MODULE
     src/app/overlay/PickupOverlay.h
     src/app/about/AboutPopup.cpp
     src/app/about/AboutPopup.h
+    src/app/home/HomePage.cpp
+    src/app/home/HomePage.h
+    src/shifter/pages/ButtonProfilesPage.cpp
+    src/shifter/pages/ButtonProfilesPage.h
+    src/shifter/pages/ButtonSetsPage.cpp
+    src/shifter/pages/ButtonSetsPage.h
+    src/shifter/pages/ButtonTestPage.cpp
+    src/shifter/pages/ButtonTestPage.h
+    src/core/commands/NameTree.cpp
+    src/core/commands/NameTree.h
+    src/core/commands/XPlaneLists.cpp
+    src/core/commands/XPlaneLists.h
     # Shared by several screens (the rest of shared/ is in sl_core)
     src/levers/engine/Axes.cpp
     src/levers/engine/Axes.h
     src/levers/engine/EventRunner.cpp
+    src/shifter/engine/ButtonRunner.cpp
+    src/shifter/engine/ButtonRunner.h
     src/levers/engine/EventRunner.h
     src/levers/engine/HandleWriter.cpp
     src/levers/engine/HandleWriter.h

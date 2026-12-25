@@ -7,6 +7,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "fmt/format.h"
+
 namespace sl::events {
 
 namespace {
@@ -31,19 +33,19 @@ CommandNode& Child_cai(CommandNode& node, const std::string& label)
 } // namespace
 
 // Reads `file`.
-bool CommandList::Load_cai(const std::filesystem::path& file)
+bool CommandList::Load_cai(const std::filesystem::path& file, Datarefs datarefs)
 {
     std::ifstream in(file, std::ios::binary);
     if (!in)
         return false;
     std::stringstream text;
     text << in.rdbuf();
-    Parse_cai(text.str());
+    Parse_cai(text.str(), datarefs);
     return true;
 }
 
 // Reads the lines.
-void CommandList::Parse_cai(const std::string& text)
+void CommandList::Parse_cai(const std::string& text, Datarefs datarefs)
 {
     mAll.clear();
     mLower.clear();
@@ -52,6 +54,27 @@ void CommandList::Parse_cai(const std::string& text)
     while (std::getline(lines, line)) {
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
+        if (datarefs == Datarefs::Yes) {
+            // name \t type \t y/n \t units \t description (the last ones may be missing)
+            std::vector<std::string> fields;
+            std::size_t from = 0;
+            for (std::size_t tab = line.find('\t'); ; tab = line.find('\t', from)) {
+                fields.push_back(line.substr(from, tab == std::string::npos ? std::string::npos : tab - from));
+                if (tab == std::string::npos)
+                    break;
+                from = tab + 1;
+            }
+            const std::string name(fields[0].substr(0, fields[0].find(' ')));
+            if (name.empty() || name.find('/') == std::string::npos || fields.size() < 2)
+                continue;                                  // the version line, or not a dataref
+            CommandInfo info{name, {}, fields[1], fields.size() < 3 || fields[2] != "n"};
+            const std::string units = fields.size() > 3 && fields[3] != "???" ? fields[3] : std::string();
+            const std::string what = fields.size() > 4 ? fields[4] : std::string();
+            info.description = units.empty() ? what : what.empty() ? units : fmt::format("{} ({})", what, units);
+            mLower.push_back(Lower_cai(name + " " + info.description));
+            mAll.push_back(std::move(info));
+            continue;
+        }
         const std::size_t end = line.find_first_of(" \t");
         const std::string name = line.substr(0, end);
         if (name.empty() || name.find('/') == std::string::npos)
@@ -63,8 +86,17 @@ void CommandList::Parse_cai(const std::string& text)
                 description = line.substr(start);
         }
         mLower.push_back(Lower_cai(name + " " + description));
-        mAll.push_back(CommandInfo{name, std::move(description)});
+        mAll.push_back(CommandInfo{name, std::move(description), {}, true});
     }
+}
+
+// The entry named `name`.
+const CommandInfo* CommandList::Find_cai(const std::string& name) const
+{
+    for (const CommandInfo& info : mAll)
+        if (info.name == name)
+            return &info;
+    return nullptr;
 }
 
 // The filter's words.

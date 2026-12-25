@@ -11,17 +11,21 @@
 namespace sl::profile { class ProfileSet; }
 namespace sl::settings { struct Settings; }
 namespace sl::engine { class Axes; class ThrottleWriter; }
+namespace sl::shifter { class ButtonProfileSet; class ButtonRunner; }
 
 namespace sl {
 
-// The steps of the work, one page each.
-enum class Page { Profiles, Levers, Mappings, Live, Events };
+// The pages: Smart Levers' five steps (in this order: the step strip counts on it), Home, then the Button
+// Shifter's three steps (in this order too).
+enum class Page { Profiles, Levers, Mappings, Live, Events, Home, ButtonProfiles, ButtonSets, ButtonTest };
 
 struct PageContext {
     profile::ProfileSet&    profiles;
     settings::Settings&     settings;
     engine::Axes&           axes;
     engine::ThrottleWriter& throttles;
+    shifter::ButtonProfileSet& buttons;      // Button Shifter: the button profiles
+    shifter::ButtonRunner&  buttonRunner;    // Button Shifter: the slots, the set in use
     std::function<void(Page)> show;          // goes to a page
     std::function<void(bool)> setPaused;     // pauses (true) or resumes the levers
     std::function<void(int)>  setSizeStep;   // 0 default, 1 larger: text and window size

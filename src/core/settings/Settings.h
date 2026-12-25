@@ -11,6 +11,9 @@
 //   height_larger=504
 //   [profiles]
 //   active=concorde_2_levers.json ; the profile in use, by its file name in profiles/
+//   [buttons]                    ; Button Shifter (file names in profiles/buttons/)
+//   active=, default=            ; the profile in use; the one for aircraft with no line of their own
+//   aircraft.<acf file>=         ; the profile for that aircraft (one profile can serve many aircraft)
 //   [overlay]
 //   left=, top=                  ; where the pickup helper was dragged to (2D, global boxels)
 //   [run]
@@ -22,6 +25,7 @@
 
 #include <array>
 #include <filesystem>
+#include <map>
 #include <string>
 
 #include "core/SharedInfo.h"
@@ -45,6 +49,9 @@ struct Settings {
     std::string    activeProfile;   // file name in profiles/, empty = none
     bool           paused = false;
     int            logLevel = -1;   // -1 = the build's default, 0 = info, 1 = debug
+    std::string    buttonsActive;          // [buttons] active: the button profile in use (its file name)
+    std::string    buttonsDefault;         // [buttons] default: for aircraft with no line of their own
+    std::map<std::string, std::string> buttonsByAircraft;   // [buttons] aircraft.<acf file, lower case>=<profile file>
     bool           overlaySaved = false;   // [overlay] left / top: where the pickup helper was dragged (2D)
     int            overlayLeft = 0;
     int            overlayTop = 0;

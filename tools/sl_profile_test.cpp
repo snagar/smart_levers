@@ -17,7 +17,9 @@
 #include "core/commands/CommandList.h"
 #include "levers/engine/EventLogic.h"
 #include "levers/engine/LeverMath.h"
-#include "levers/engine/Shift.h"
+#include "core/shift/Shift.h"
+#include "shifter/engine/ActionLogic.h"
+#include "shifter/model/ButtonStore.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileStore.h"
 #include "core/settings/Settings.h"
@@ -322,6 +324,19 @@ void TestEvents_cai()
                   && tree.children[0].children[0].children.size() == 2,
               "commands: the filter keeps the matching branch (words in any order, any case)");
     Check_cai(list.Tree_cai("").children.size() == 2, "commands: no filter, every top folder");
+
+    CommandList drefs;
+    drefs.Parse_cai("2 1004 Sun Oct 12 2025\n"
+                    "sim/cockpit/autopilot/heading_mag\tfloat\ty\tdegm\tAutopilot heading\n"
+                    "sim/flightmodel/engine/ENGN_running\tint[16]\tn\tboolean\tEngine running\r\n"
+                    "sim/cockpit2/switches/landing_lights_switch\tfloat[64]\ty\t???\n",
+                    CommandList::Datarefs::Yes);
+    Check_cai(drefs.All_cai().size() == 3 && drefs.All_cai()[0].type == "float" && drefs.All_cai()[0].writable
+                  && drefs.All_cai()[0].description == "Autopilot heading (degm)" && !drefs.All_cai()[1].writable
+                  && drefs.All_cai()[1].type == "int[16]" && drefs.All_cai()[2].description.empty(),
+              "datarefs: DataRefs.txt parsed (type, writable, units)");
+    Check_cai(drefs.Find_cai("sim/flightmodel/engine/ENGN_running") != nullptr && drefs.Find_cai("sim/x") == nullptr,
+              "datarefs: found by name");
 }
 
 // Shift layers: which mappings count, and pickup after a shift.
@@ -350,7 +365,7 @@ void TestLayers_cai()
     Check_cai(PickedUp_cai(up, 0.1f, 0.3f) && !up.pending, "pickup: crossing the target picks it up");
     Pickup near{true, 0};
     Check_cai(PickedUp_cai(near, 0.31f, 0.3f), "pickup: within 2 % picks it up");
-    Shift sh;
+    sl::Shift sh;
     sh.Next_cai(3);
     sh.Next_cai(3);
     const int third = sh.Layer_cai();
@@ -374,6 +389,75 @@ void TestLayers_cai()
               "layers: saved and read back");
 }
 
+// Button Shifter: the actions' arithmetic and the button profile files.
+void TestButtons_cai()
+{
+    using namespace sl::shifter;
+    std::vector<double> parsed;
+    Check_cai(ParseValues_cai(" 0, 1;2.5  -3 ", parsed) && parsed.size() == 4 && parsed[2] == 2.5 && parsed[3] == -3.0
+                  && FormatValues_cai(parsed) == "0, 1, 2.5, -3",
+              "buttons: values typed and shown");
+    Check_cai(!ParseValues_cai("1, x", parsed) && parsed.size() == 4, "buttons: a bad value keeps the values");
+    Action summary;
+    summary.kind = ActionKind::Dataref;
+    summary.dataref = "sim/a/b";
+    summary.index = 2;
+    summary.mode = DrefMode::Step;
+    summary.step = -1.0;
+    summary.min = 0.0;
+    summary.max = 4.0;
+    summary.wrap = true;
+    Action cmd;
+    cmd.kind = ActionKind::Command;
+    cmd.command = "sim/c";
+    cmd.press = Press::Repeat;
+    Check_cai(ActionSummary_cai(summary) == "sim/a/b [2] -1 in 0..4 wrap" && ActionSummary_cai(cmd) == "sim/c (repeat)"
+                  && ActionSummary_cai(Action{}).empty(),
+              "buttons: a slot's summary line");
+    int at = -1;
+    const std::vector<double> values{0.0, 1.0};
+    const double first = CycleNext_cai(values, at), second = CycleNext_cai(values, at), third = CycleNext_cai(values, at);
+    Check_cai(first == 0.0 && second == 1.0 && third == 0.0, "buttons: a cycle starts with its first value, then round");
+    Check_cai(StepValue_cai(9.5, 1.0, 0.0, 10.0, false) == 10.0 && StepValue_cai(10.0, 1.0, 0.0, 10.0, true) == 0.0
+                  && StepValue_cai(0.0, -1.0, 0.0, 10.0, true) == 10.0 && StepValue_cai(0.0, -1.0, 0.0, 10.0, false) == 0.0,
+              "buttons: step stops at the ends, or wraps round");
+    Check_cai(RepeatInterval_cai(0.5) == 0.25 && RepeatInterval_cai(2.0) == 0.05 && RepeatInterval_cai(4.0) == 0.01,
+              "buttons: repeat gets faster (250, 50, 10 ms)");
+    ButtonProfile p;
+    p.name = "MOZA MTQ buttons";
+    p.sets.push_back(ButtonSet{"HDG", {}});
+    p.sets.push_back(ButtonSet{"ALT", {}});
+    Action c;
+    c.kind = ActionKind::Command;
+    c.command = "sim/autopilot/heading_up";
+    c.press = Press::Repeat;
+    p.sets[0].slots[0] = c;
+    Action d;
+    d.kind = ActionKind::Dataref;
+    d.dataref = "sim/cockpit2/autopilot/alt_vvi_is_showing_vvi";
+    d.mode = DrefMode::Cycle;
+    d.values = {0, 1};
+    p.sets[1].slots[2] = d;
+    Action st;
+    st.kind = ActionKind::Dataref;
+    st.dataref = "sim/cockpit2/engine/actuators/mixture_ratio";
+    st.index = 1;
+    st.mode = DrefMode::Step;
+    st.step = -0.1;
+    st.wrap = true;
+    p.sets[1].slots[15] = st;
+    ButtonProfile back;
+    std::string error;
+    Check_cai(ButtonStore::FromJson_cai(ButtonStore::ToJson_cai(p), back, error) && back.sets.size() == 2 && back.sets[1].name == "ALT"
+                  && back.sets[0].slots[0].press == Press::Repeat && back.sets[1].slots[2].values.size() == 2
+                  && back.sets[1].slots[15].index == 1 && back.sets[1].slots[15].wrap && back.sets[1].slots[1].kind == ActionKind::None
+                  && back.UsedSlots_cai() == 3,
+              "buttons: a profile is saved and read back (only slots with an action)");
+    ButtonProfile none;
+    Check_cai(ButtonStore::FromJson_cai("{ \"name\": \"Empty\" }", none, error) && none.sets.size() == 1,
+              "buttons: a profile with no sets gets one");
+}
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
@@ -390,6 +474,7 @@ int main(int argc, char** argv)
     TestSettings_cai();
     TestEvents_cai();
     TestLayers_cai();
+    TestButtons_cai();
 
     sl::log::Shutdown_cai();
     std::filesystem::remove_all(out, ec);

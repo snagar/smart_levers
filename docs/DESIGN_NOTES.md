@@ -114,7 +114,7 @@
 - Events fire in shift layer 1 only (a lever has other jobs in the other layers); elsewhere they stop and
   held commands end. Per-layer events: later.
 
-## Button Shifter (agreed design, not built yet) - replaces the old "Button Shifter" plugin
+## Button Shifter (agreed design; core in 0.2.3, screens in 0.2.4) - replaces the old "Button Shifter" plugin
 
 Source of the old plugin: button_shifter (git, last commit "Fixed static global variables, added inline") is
 the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
@@ -168,3 +168,45 @@ the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
 - Lever profiles live in profiles/levers/; any left in profiles/ are moved there on start (logged), one already
   there is not overwritten. profiles/buttons/ is for the Button Shifter.
 - Version 0.2 (build 1).
+
+## 0.2.2: Home
+
+- The window opens on Home (app/home): two large tiles, Smart Levers (its live state: the profile in use,
+  running / paused / waits for Update, the layer) and Button Shifter (a placeholder page for now,
+  shifter/pages/ShifterPage). Donate and About moved from the Profiles page to Home, under the tiles.
+- A Home icon starts the Smart Levers step strip, and the Button Shifter's header.
+- Page enum: Profiles..Events keep 0..4 (the step strip counts on it), then Home, Shifter.
+
+## 0.2.3: Button Shifter core (no screens yet)
+
+- core/shift/Shift (moved from levers/engine): one class for the lever layers and the button sets.
+- shifter/model: ButtonProfile (20 sets x 16 slots), ButtonStore (profiles/buttons/*.json, format 1, only slots
+  with an action are written), ButtonProfileSet (Activate / Release / New / Duplicate / Rename / Delete; default;
+  per aircraft by .acf path, lowercase, in [buttons] of smart_levers.ini; an aircraft with neither keeps the one in use).
+- shifter/engine/ActionLogic: a Cycle starts at the FIRST value (the old plugin skipped it); Step clamps or wraps;
+  Repeat: 250 ms, 50 ms after 1 s, 10 ms after 3 s.
+- shifter/engine/ButtonRunner: commands smart_levers/button/01..16 and smart_levers/set/next, previous,
+  set_1..20, hold_1..20; dataref smart_levers/set/current (int, 1-based). Datarefs: double, float, int and their
+  arrays (an index, or -1 = every element); not writable = logged once, skipped. A profile change or disable ends
+  held commands. Pause is for the levers only: buttons keep working.
+- Home tile shows the button profile and set; the status-line badge "S2/3 name" shows on the Button Shifter page.
+
+## 0.2.4: Button Shifter screens
+
+- Its own step strip after the Home icon: 1 Button profile > 2 Sets > 3 Test (Sets and Test need a profile in use).
+  Page enum: ..., Home, ButtonProfiles, ButtonSets, ButtonTest (ShifterPage is gone).
+- Button profile: list (in use: tick; "default", "this aircraft" tags), New (made and put in use) / Duplicate /
+  Rename / Delete; Activate / Release (changes saved first); switches "For this aircraft" and "Default for other
+  aircraft"; the sets; Save / Revert while the profile in use has changes.
+- Sets: sets on the left (in use: tick; double-click puts it in use), New / Copy, name, move up / down, Delete
+  (click twice; one set at least). The 16 slots on the right (chip by kind, summary, known / not); a click opens
+  the editor in the same panel: Nothing / Command (Tap, Repeat, Hold) / Dataref (Element for arrays, -1 = all;
+  Set with "Now", Cycle with "+ Now", Step with min / max / wrap), Test (once, as a tap, on the picked set), Clear,
+  Browse (X-Plane's tree, "In this profile", a typed full name). Choices show a tick, not colour alone.
+- Test: < Set N of M name >, the 16 slots as a 4 x 4 grid; the last pressed slot has a thick outline and a dot
+  for 2 s, a held Repeat / Hold fills its tile; a click opens the slot in Sets.
+- Shared with Events: core/commands/NameTree (the tree drawn) and XPlaneLists (Commands.txt and DataRefs.txt read
+  once). CommandList reads DataRefs.txt too (type, writable, units); read-only datarefs are dimmed in the tree.
+- ButtonRunner: Test_cai(set, slot), IsHeld_cai, DatarefInfo_cai (type, writable, array size, value now),
+  ResetCycles_cai (sets moved / deleted / reverted).
+

@@ -61,7 +61,7 @@ void ProfilesPage::ui_draw_cai()
     ui_exit_popup_cai();
 }
 
-// The list, the name field, New / Duplicate and the Donate / About bar.
+// The list, the name field, New / Duplicate (Donate and About are on Home).
 void ProfilesPage::ui_list_cai()
 {
     const auto& all = mCtx.profiles.All_cai();
@@ -77,7 +77,7 @@ void ProfilesPage::ui_list_cai()
                            "as information. The profiles are .json files in the plugin's profiles folder.");
     const ImGuiStyle& style = ImGui::GetStyle();
     const float row = ImGui::GetFrameHeightWithSpacing();
-    const float rows = 2.0f + (mNameMode == NameMode::None ? 0.0f : 1.0f);
+    const float rows = 1.0f + (mNameMode == NameMode::None ? 0.0f : 1.0f);   // New / Duplicate (+ the name field)
     const float bottom = row * rows + style.ItemSpacing.y + 4.0f;
     ImGui::BeginChild("##profileList", ImVec2(0.0f, -bottom));
     if (all.empty())
@@ -155,15 +155,6 @@ void ProfilesPage::ui_list_cai()
     if (ui::ui_button_cai(ICON_FA_COPY " Duplicate", ImVec2(w, 0), mPicked >= 0))
         BeginName_cai(NameMode::Duplicate);
     ui::ui_tip_cai("A copy of the picked profile with its levers and mappings (not in update mode).");
-    // Donate and About: always in view.
-    ui::ui_donate_button_cai("profiles", ImVec2(0, 0), true);
-    // ImGui::SameLine(); // saar
-    // ImGui::AlignTextToFramePadding(); // saar
-    // ImGui::TextDisabled("Free"); // saar
-    const char* about = ICON_FA_INFO_CIRCLE " About";
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(about).x - style.FramePadding.x * 2.0f);
-    if (ui::ui_button_cai(about) && mOpenAbout)
-        mOpenAbout();
 }
 
 // The picked profile: its name with Rename / Delete, Update or Exit update, what it holds.

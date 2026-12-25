@@ -38,8 +38,6 @@ private:
     void ui_command_line_cai(profile::Profile& p, profile::Event& event);
     // The command tree (Browse).
     void ui_browser_cai(profile::Profile& p, profile::Event& event);
-    // One folder or command of the tree.
-    void ui_tree_node_cai(const events::CommandNode& node, profile::Event& event, bool open, const std::vector<std::string>& words);
     // Revert / Save.
     void ui_save_bar_cai(profile::Profile& p);
     // The events of `leverId` (indices in p.events).
@@ -55,9 +53,6 @@ private:
     int                 mCommandFor = -2;     // the event mCommand belongs to
     bool                mConfirmDelete = false;
     double              mConfirmUntil = 0.0;
-    events::CommandList mCommands;            // X-Plane's Commands.txt
-    bool                mCommandsTried = false;
-    bool                mCommandsLoaded = false;
 };
 
 } // namespace sl::pages
