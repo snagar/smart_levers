@@ -557,6 +557,19 @@ void TestCockpit_cai(const std::filesystem::path& folder)
     Check_cai(withLive.All_cai().size() == 4 && apu >= 0 && withLive.All_cai()[static_cast<std::size_t>(apu)].live
                   && withLive.Search_cai("toliss", 5).total == 1,
               "lookup: a plugin's dataref added once (not twice when also in DataRefs.txt)");
+    using sl::events::LookupSource;
+    Check_cai(withLive.Search_cai("", 50, LookupSource::Plugins).total == 1 && withLive.Search_cai("", 50, LookupSource::All).total == 0
+                  && withLive.Search_cai("engine", 50, LookupSource::All, true).total == 0
+                  && withLive.Search_cai("engine", 50, LookupSource::All, false).total == 1
+                  && withLive.Search_cai("lights", 50, LookupSource::Plugins).total == 0,
+              "lookup: filters - plugins only, writable only, nothing listed with no words for All");
+    const LookupIndex::Result switches = index.Search_cai("switches", 50);
+    const std::vector<LookupIndex::Group> groups = index.Group_cai(switches.hits);
+    Check_cai(groups.size() == 1 && groups[0].folder == "sim/cockpit2/switches" && groups[0].entries.size() == 3
+                  && groups[0].entries.front() == switches.hits.front(),
+              "lookup: results grouped by folder, in their order");
+    const std::vector<LookupIndex::Group> mixed = withLive.Group_cai(withLive.Search_cai("", 50, LookupSource::XPlane).hits);
+    Check_cai(mixed.size() == 2, "lookup: one group per folder");
 }
 
 // A slot filled in from a cockpit control.

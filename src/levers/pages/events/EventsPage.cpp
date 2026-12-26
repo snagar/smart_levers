@@ -20,7 +20,7 @@
 #include "levers/engine/LeverMath.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileSet.h"
-#include "core/commands/NameLookup.h"
+#include "core/commands/NameFinder.h"
 #include "core/ui/Fonts.h"
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
@@ -96,7 +96,7 @@ bool Choice_cai(const char* label, bool chosen)
 } // namespace
 
 EventsPage::EventsPage(PageContext& context)
-    : mCtx(context), mLookup(events::LookupKind::Command, context.settings, context.cockpit)
+    : mCtx(context), mFinder(events::LookupKind::Command, context.settings, context.cockpit)
 {
 }
 
@@ -125,6 +125,17 @@ void EventsPage::ui_draw_cai()
     if (mConfirmDelete && ImGui::GetTime() > mConfirmUntil)
         mConfirmDelete = false;
     ui::ui_profile_line_cai(p->name, "Fire a command when a lever enters a zone of its travel.");
+    // The finder: over the page's full width until a command is picked or it is closed.
+    if (mFinder.IsOpen_cai()) {
+        if (mPicked < 0) {
+            mFinder.Close_cai();
+        } else {
+            ui::NameFinder::Pick pick;
+            if (mFinder.ui_draw_cai(pick))
+                UseCommand_cai(p->events[static_cast<std::size_t>(mPicked)], pick.name);
+            return;
+        }
+    }
     const float leftW = std::max(ui::Px_cai(130.0f), ImGui::GetContentRegionAvail().x * 0.24f);
     ImGui::BeginChild("##eventsLeft", ImVec2(leftW, 0.0f), ImGuiChildFlags_Borders);
     ui_levers_cai(*p);
@@ -147,16 +158,13 @@ void EventsPage::ui_draw_cai()
     ImGui::BeginChild("##eventsBody", ImVec2(0.0f, -barH));
     profile::Event* picked = mPicked >= 0 ? &p->events[static_cast<std::size_t>(mPicked)] : nullptr;
     if (!picked) {
-        mBrowsing = false;
+        mFinder.Close_cai();
         ui::ui_wrapped_text_cai(events.empty() ? fmt::format("{} has no events yet. Move it where the event should fire, then "
                                                              "+ New event (under the list): it is made at that position.",
                                                              lever->name)
                                                : std::string("Pick an event in the list on the left, or + New event: it is made "
                                                              "at the lever's position now."),
                                 &ui::theme::kTextDim);
-    } else if (mBrowsing) {
-        ui_command_line_cai(*p, *picked);
-        ui_browser_cai(*p, *picked);
     } else {
         ui_editor_cai(*p, *picked, *lever);
         ui_command_line_cai(*p, *picked);
@@ -185,7 +193,7 @@ void EventsPage::ui_levers_cai(profile::Profile& p)
         if (ImGui::Selectable(lever.name.c_str(), lever.id == mLever && mPicked < 0)) {
             mLever = lever.id;
             mPicked = -1;
-            mBrowsing = false;
+            mFinder.Close_cai();
         }
         fonts::PopRole_cai();
         const std::vector<int> events = EventsOf_cai(p, lever.id);
@@ -201,7 +209,7 @@ void EventsPage::ui_levers_cai(profile::Profile& p)
             const ImVec2 start = ImGui::GetCursorPos();
             if (ImGui::Selectable("##event", index == mPicked, ImGuiSelectableFlags_AllowOverlap)) {
                 if (mPicked != index)
-                    mBrowsing = false;
+                    mFinder.Close_cai();
                 mLever = lever.id;
                 mPicked = index;
             }
@@ -253,7 +261,7 @@ void EventsPage::ui_levers_cai(profile::Profile& p)
         p.events.push_back(e);
         mPicked = static_cast<int>(p.events.size()) - 1;
         mCommandFor = -2;
-        mBrowsing = true;                                  // the next thing to do: pick its command
+        OpenFinder_cai(p, p.events.back());                // the next thing to do: pick its command
         mCtx.profiles.MarkChanged_cai();
         mCtx.Say_cai(fmt::format("New event on {} at {:.0f} %: pick its command", lever->name, e.centre * 100.0f));
     }
@@ -287,7 +295,7 @@ bool EventsPage::ui_title_cai(profile::Profile& p, const profile::Lever& lever, 
             p.events.erase(p.events.begin() + mPicked);
             mPicked = -1;
             mConfirmDelete = false;
-            mBrowsing = false;
+            mFinder.Close_cai();
             mCtx.profiles.MarkChanged_cai();
             mCtx.Say_cai("Event deleted");
             return false;
@@ -537,24 +545,35 @@ void EventsPage::ui_command_line_cai(profile::Profile& p, profile::Event& event)
     if (mCommandFor != mPicked) {
         std::snprintf(mCommand, sizeof(mCommand), "%s", event.command.c_str());
         mCommandFor = mPicked;
+        mEditing = false;
     }
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(mBrowsing ? "Find" : "Command");
+    ImGui::TextUnformatted("Command");
     ImGui::SameLine();
     const ImGuiStyle& style = ImGui::GetStyle();
-    const char* browse = mBrowsing ? ICON_FA_TIMES " Close" : ICON_FA_SEARCH " Browse";
-    const float buttonsW = ImGui::CalcTextSize(ICON_FA_SEARCH " Browse").x + ImGui::CalcTextSize(ICON_FA_PLAY " Test").x +
-                           style.FramePadding.x * 4.0f + style.ItemSpacing.x * 3.0f + ImGui::GetFontSize();
-    ImGui::SetNextItemWidth(std::max(ui::Px_cai(80.0f), ImGui::GetContentRegionAvail().x - buttonsW));
-    const bool edited = ImGui::InputTextWithHint("##command", mBrowsing ? "words of the command, e.g. reverse toggle" : "sim/...",
-                                                 mCommand, sizeof(mCommand));
-    if (edited && !mBrowsing) {                            // typed in place: the command itself
-        event.command = std::string(Utils::Trim_cai(mCommand));
-        mCtx.profiles.MarkChanged_cai();
+    const float icon = ImGui::GetFrameHeight();
+    const char* find = ICON_FA_SEARCH " Find";
+    const char* test = ICON_FA_PLAY " Test";
+    const float buttonsW = ImGui::CalcTextSize(find).x + ImGui::CalcTextSize(test).x + style.FramePadding.x * 4.0f + icon +
+                           style.ItemSpacing.x * 4.0f + ImGui::GetFontSize();
+    const float nameW = std::max(ui::Px_cai(80.0f), ImGui::GetContentRegionAvail().x - buttonsW);
+    const bool placeholder = event.command.empty() || event.command == kPlaceholder;
+    if (mEditing) {                                        // typed by hand: the command itself
+        ImGui::SetNextItemWidth(nameW);
+        if (ImGui::InputTextWithHint("##command", "sim/...", mCommand, sizeof(mCommand))) {
+            event.command = std::string(Utils::Trim_cai(mCommand));
+            mCtx.profiles.MarkChanged_cai();
+        }
+    } else {
+        ImGui::BeginGroup();
+        ui::ui_text_ellipsis_cai(placeholder ? std::string("no command yet - Find one") : event.command, nameW,
+                                 placeholder ? &ui::theme::kTextDim : nullptr);
+        ImGui::EndGroup();
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(std::max(0.0f, nameW - ImGui::GetItemRectSize().x), 0.0f));
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    const bool placeholder = event.command.empty() || event.command == kPlaceholder;
     const bool known = !placeholder && mCtx.throttles.Events_cai().Find_cai(event.command) != nullptr;
     if (placeholder)
         ImGui::TextDisabled("-");
@@ -567,35 +586,36 @@ void EventsPage::ui_command_line_cai(profile::Profile& p, profile::Event& event)
                                 : known     ? fmt::format("X-Plane knows {}", event.command).c_str()
                                             : "X-Plane does not know this command (now)");
     ImGui::SameLine();
-    if (ui::ui_button_cai(browse)) {
-        mBrowsing = !mBrowsing;
-        // Browse starts with the filter empty; Close puts the command back in the field.
-        std::snprintf(mCommand, sizeof(mCommand), "%s", mBrowsing ? "" : event.command.c_str());
-    }
+    if (ui::ui_button_cai(find))
+        OpenFinder_cai(p, event);
+    ui::ui_tip_cai("Find the command by words: X-Plane's, the cockpit's, your favourites.");
     ImGui::SameLine();
-    if (ui::ui_color_button_cai(ICON_FA_PLAY " Test", ImVec2(0, 0), ui::theme::kSaved, known)) {
+    if (ui::ui_square_icon_button_cai("##edit", mEditing ? ICON_FA_CHECK : ICON_FA_PEN, icon, true,
+                                      mEditing ? ui::theme::kButton : ui::theme::kButtonOff)) {
+        mEditing = !mEditing;
+        std::snprintf(mCommand, sizeof(mCommand), "%s", placeholder ? "" : event.command.c_str());
+    }
+    ui::ui_tip_cai(mEditing ? "Done typing." : "Type the full name by hand (a command no list knows).");
+    ImGui::SameLine();
+    if (ui::ui_color_button_cai(test, ImVec2(0, 0), ui::theme::kSaved, known)) {
         XPLMCommandOnce(mCtx.throttles.Events_cai().Find_cai(event.command));
         mCtx.Say_cai(fmt::format("Test: {} sent once", event.command));
     }
     ui::ui_tip_cai("Run the command once now, to see what it does.");
-    (void)p;
 }
 
-// The command tree.
-void EventsPage::ui_browser_cai(profile::Profile& p, profile::Event& event)
+// Opens the finder for `event`.
+void EventsPage::OpenFinder_cai(profile::Profile& p, profile::Event& event)
 {
-    ImGui::BeginChild("##commandTree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
-    const std::string filter(Utils::Trim_cai(mCommand));
-    // The commands this profile uses already.
     std::vector<std::string> used;
     for (const profile::Event& e : p.events)
         if (!e.command.empty() && e.command != kPlaceholder && std::find(used.begin(), used.end(), e.command) == used.end())
             used.push_back(e.command);
     auto lmbda_knows = [this](const std::string& name) { return mCtx.throttles.Events_cai().Find_cai(name) != nullptr; };
-    ui::NameLookup::Pick pick;
-    if (mLookup.ui_draw_cai(filter, event.command, used, lmbda_knows, pick))
-        UseCommand_cai(event, pick.name);
-    ImGui::EndChild();
+    const profile::Lever* lever = p.FindLever_cai(event.lever);
+    mEditing = false;
+    mFinder.Open_cai(fmt::format("Find a command for event {} on {}", event.slot, lever ? lever->name : std::string("the lever")),
+                     event.command == kPlaceholder ? std::string() : event.command, std::move(used), lmbda_knows);
 }
 
 // Sets `event`'s command.
@@ -603,7 +623,7 @@ void EventsPage::UseCommand_cai(profile::Event& event, const std::string& name)
 {
     event.command = name;
     mCtx.profiles.MarkChanged_cai();
-    mBrowsing = false;
+    mFinder.Close_cai();
     std::snprintf(mCommand, sizeof(mCommand), "%s", name.c_str());
     mCtx.Say_cai(fmt::format("Command: {}", name));
 }
@@ -621,7 +641,7 @@ void EventsPage::ui_save_bar_cai(profile::Profile& p)
             mCtx.Say_cai(error, true);
         mPicked = -1;
         mCommandFor = -2;
-        mBrowsing = false;
+        mFinder.Close_cai();
     }
     ImGui::SameLine();
     if (ui::ui_color_button_cai(changed ? "Save profile" : ICON_FA_CHECK " Saved", ImVec2(half, 0),

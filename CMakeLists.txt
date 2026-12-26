@@ -322,8 +322,8 @@ add_library(${PROJECT_NAME} MODULE
     src/shifter/pages/ButtonTestPage.h
     src/core/commands/NameTree.cpp
     src/core/commands/NameTree.h
-    src/core/commands/NameLookup.cpp
-    src/core/commands/NameLookup.h
+    src/core/commands/NameFinder.cpp
+    src/core/commands/NameFinder.h
     src/core/commands/XPlaneLists.cpp
     src/core/commands/XPlaneLists.h
     # Shared by several screens (the rest of shared/ is in sl_core)

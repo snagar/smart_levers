@@ -243,3 +243,21 @@ the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
   added with "made by <plugin>" and a "plugin" chip (arrays as "float[]": their size is not asked, so no plugin
   accessor is called while listing).
 
+## 0.2.7: the finder card
+
+- The name line (Events' command, a slot's command / dataref) shows the name as text with its mark, [Find] and
+  the pen (type the full name by hand; the pen turns into a tick while typing). The field no longer doubles as
+  the search (it set an invalid name when words were typed before Browse).
+- Find opens ui::NameFinder (core/commands/NameFinder, replaces NameLookup) over the page's full width, in place
+  of its panels (Sets keeps its Save bar). Title ("Find a dataref for slot 01 (Set 1)"), Close; its own search
+  field, active at once, Enter picks the first result, an eraser; filters All / Cockpit / X-Plane / Plugins
+  (datarefs) and Writable only (datarefs, on). A pick fills the slot (cockpit fill-in as before) and closes it.
+- Results grouped by folder (LookupIndex::Group_cai: the name without its last part), the groups in the order of
+  their best hit, open on each new search; 20 rows per group, then "Show all N". Rows are two lines: the name's
+  last part from the left (typed words in bold, ui_highlight_text_cai, shared with the tree), type and a
+  cockpit / plugin tag on the right; the cockpit label and the description under it.
+- No words: Favourites, Recent, In this profile (full names), This cockpit (by folder, closed), X-Plane's tree.
+  A source filter with no words lists that source (up to 200).
+- Status line on the Button Shifter pages: the button profile in use, the set, unsaved changes (it showed the
+  lever profile's state). Fixed: "Other direction" vanished the frame after a cockpit pick (now kept per slot).
+

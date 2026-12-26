@@ -41,31 +41,7 @@ bool ui_node_cai(const events::CommandList& list, const events::CommandNode& nod
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s%s", info.name.c_str(), info.writable ? "" : "\n(read-only: cannot be set)");
     ImGui::SetCursorPos(start);
-    if (!info.writable)
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    // The label, the parts that match the filter in bold.
-    std::string lower = node.label;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    std::vector<bool> bold(lower.size(), false);
-    for (const std::string& w : words)
-        for (std::size_t at = lower.find(w); !w.empty() && at != std::string::npos; at = lower.find(w, at + 1))
-            std::fill(bold.begin() + static_cast<long>(at), bold.begin() + static_cast<long>(std::min(lower.size(), at + w.size())), true);
-    std::size_t i = 0;
-    while (i < lower.size()) {
-        std::size_t j = i;
-        while (j < lower.size() && bold[j] == bold[i])
-            ++j;
-        if (i > 0)
-            ImGui::SameLine(0.0f, 0.0f);
-        if (bold[i])
-            fonts::PushRole_cai(fonts::Role::Bold);
-        ImGui::TextUnformatted(node.label.c_str() + i, node.label.c_str() + j);
-        if (bold[i])
-            fonts::PopRole_cai();
-        i = j;
-    }
-    if (!info.writable)
-        ImGui::PopStyleColor();
+    ui_highlight_text_cai(node.label, words, ImGui::GetContentRegionAvail().x, info.writable ? nullptr : &theme::kTextDim);
     if (!info.type.empty()) {                              // a dataref: its type ("float[8]"), "ro" when read-only
         ImGui::SameLine();
         ImGui::TextDisabled("%s%s", info.type.c_str(), info.writable ? "" : " ro");
@@ -79,6 +55,40 @@ bool ui_node_cai(const events::CommandList& list, const events::CommandNode& nod
 }
 
 } // namespace
+
+// Text with the matching parts in bold.
+void ui_highlight_text_cai(const std::string& text, const std::vector<std::string>& words, float width, const ImVec4* color)
+{
+    std::string shown = text;
+    if (ImGui::CalcTextSize(shown.c_str()).x > width)       // too long: cut, then mark what still matches
+        shown = EllipsisMiddle_cai(text, width);
+    std::string lower = shown;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::vector<bool> bold(lower.size(), false);
+    for (const std::string& w : words)
+        for (std::size_t at = lower.find(w); !w.empty() && at != std::string::npos; at = lower.find(w, at + 1))
+            std::fill(bold.begin() + static_cast<long>(at), bold.begin() + static_cast<long>(std::min(lower.size(), at + w.size())), true);
+    if (color)
+        ImGui::PushStyleColor(ImGuiCol_Text, *color);
+    std::size_t i = 0;
+    while (i < lower.size()) {
+        std::size_t j = i;
+        while (j < lower.size() && bold[j] == bold[i])
+            ++j;
+        if (i > 0)
+            ImGui::SameLine(0.0f, 0.0f);
+        if (bold[i])
+            fonts::PushRole_cai(fonts::Role::Bold);
+        ImGui::TextUnformatted(shown.c_str() + i, shown.c_str() + j);
+        if (bold[i])
+            fonts::PopRole_cai();
+        i = j;
+    }
+    if (shown.empty())
+        ImGui::TextUnformatted("");
+    if (color)
+        ImGui::PopStyleColor();
+}
 
 // Draws the filtered tree.
 bool ui_name_tree_cai(const events::CommandList& list, const std::string& filter, const std::string& current, std::string& picked)

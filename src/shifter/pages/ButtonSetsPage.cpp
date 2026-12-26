@@ -10,7 +10,7 @@
 #include "imgui.h"
 #include "IconsFontAwesome5.h"
 
-#include "core/commands/NameLookup.h"
+#include "core/commands/NameFinder.h"
 #include "core/ui/Fonts.h"
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
@@ -58,7 +58,7 @@ void ButtonSetsPage::OpenSlot_cai(int setIndex, int slot)
 {
     mSet = std::max(0, setIndex);
     mSlot = std::clamp(slot, 0, kSlots);
-    mBrowsing = false;
+    CloseFinders_cai();
     mBufferFor = -1;
 }
 
@@ -87,6 +87,17 @@ void ButtonSetsPage::ui_draw_cai()
         mConfirmDelete = false;
     ui::ui_profile_line_cai(p->name, "Each set gives the 16 slot buttons their jobs; the set in use decides.");
     const float saveH = ImGui::GetFrameHeightWithSpacing() + 2.0f;
+    // The finder: over the page's full width until a name is picked or it is closed.
+    ui::NameFinder* finder = mCommands.IsOpen_cai() ? &mCommands : mDatarefs.IsOpen_cai() ? &mDatarefs : nullptr;
+    if (finder && mSlot < 1)
+        CloseFinders_cai();
+    else if (finder) {
+        ui::NameFinder::Pick pick;
+        if (finder->ui_draw_cai(pick, -saveH))
+            ApplyPick_cai(p->sets[static_cast<std::size_t>(mSet)].slots[static_cast<std::size_t>(mSlot - 1)], pick);
+        ui_save_bar_cai();
+        return;
+    }
     const float leftW = std::max(ui::Px_cai(150.0f), ImGui::GetContentRegionAvail().x * 0.28f);
     ImGui::BeginChild("##setsLeft", ImVec2(leftW, -saveH), ImGuiChildFlags_Borders);
     ui_sets_cai(*p);
@@ -129,7 +140,7 @@ void ButtonSetsPage::ui_sets_cai(ButtonProfile& p)
             if (i != mSet) {
                 mSet = i;
                 mSlot = 0;
-                mBrowsing = false;
+                CloseFinders_cai();
                 mConfirmDelete = false;
             }
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -283,13 +294,13 @@ void ButtonSetsPage::ui_editor_cai(ButtonSet& set, Action& action)
     const int key = ((mSet * (kSlots + 1) + mSlot) * 3 + static_cast<int>(action.kind)) * 4 + static_cast<int>(action.mode);
     if (mBufferFor != key) {                               // another slot, kind or mode: the fields follow it
         const bool sameSlot = mBufferFor >= 0 && mBufferFor / 12 == key / 12;
-        if (!sameSlot)
-            mPartner.clear();                              // "the other direction" belongs to the slot it was found for
         std::snprintf(mName, sizeof(mName), "%s", (action.kind == ActionKind::Dataref ? action.dataref : action.command).c_str());
         std::snprintf(mValues, sizeof(mValues), "%s", FormatValues_cai(action.values).c_str());
         mValuesBad = false;
-        if (!sameSlot)
-            mBrowsing = false;
+        if (!sameSlot) {
+            CloseFinders_cai();
+            mEditing = false;
+        }
         mBufferFor = key;
     }
     // ‹ Slots, the title, Test, Clear.
@@ -327,7 +338,7 @@ void ButtonSetsPage::ui_editor_cai(ButtonSet& set, Action& action)
     if (ui::ui_button_cai(clear, ImVec2(0, 0), action.kind != ActionKind::None)) {
         action = Action{};
         mBufferFor = -1;
-        mBrowsing = false;
+        CloseFinders_cai();
         Changed_cai();
         return;
     }
@@ -358,10 +369,6 @@ void ButtonSetsPage::ui_editor_cai(ButtonSet& set, Action& action)
         return;
     }
     ui_name_line_cai(action);
-    if (mBrowsing) {
-        ui_browser_cai(action);
-        return;
-    }
     if (action.kind == ActionKind::Command)
         ui_command_cai(action);
     else
@@ -374,14 +381,25 @@ void ButtonSetsPage::ui_name_line_cai(Action& action)
     const bool dref = action.kind == ActionKind::Dataref;
     std::string& name = dref ? action.dataref : action.command;
     const ImGuiStyle& style = ImGui::GetStyle();
-    ui_label_cai(mBrowsing ? "Find" : dref ? "Dataref" : "Command", ImGui::CalcTextSize("Element").x + style.ItemSpacing.x * 2.0f);
-    const char* browse = mBrowsing ? ICON_FA_TIMES " Close" : ICON_FA_SEARCH " Browse";
-    const float buttonW = ImGui::CalcTextSize(ICON_FA_SEARCH " Browse").x + style.FramePadding.x * 2.0f;
-    ImGui::SetNextItemWidth(std::max(ui::Px_cai(80.0f), ImGui::GetContentRegionAvail().x - buttonW - ImGui::GetFontSize() * 1.5f - style.ItemSpacing.x * 2.0f));
-    const char* hint = mBrowsing ? (dref ? "words of the dataref, e.g. heading autopilot" : "words of the command, e.g. heading up") : "sim/...";
-    if (ImGui::InputTextWithHint("##name", hint, mName, sizeof(mName)) && !mBrowsing) {
-        name = std::string(Utils::Trim_cai(mName));       // typed in place: the name itself
-        Changed_cai();
+    ui_label_cai(dref ? "Dataref" : "Command", ImGui::CalcTextSize("Element").x + style.ItemSpacing.x * 2.0f);
+    const char* find = ICON_FA_SEARCH " Find";
+    const float icon = ImGui::GetFrameHeight();
+    const float buttonsW = ImGui::CalcTextSize(find).x + style.FramePadding.x * 2.0f + icon + style.ItemSpacing.x * 3.0f + ImGui::GetFontSize();
+    const float nameW = std::max(ui::Px_cai(80.0f), ImGui::GetContentRegionAvail().x - buttonsW);
+    if (mEditing) {                                        // typed by hand: the name itself
+        ImGui::SetNextItemWidth(nameW);
+        if (ImGui::InputTextWithHint("##name", "sim/...", mName, sizeof(mName))) {
+            name = std::string(Utils::Trim_cai(mName));
+            Changed_cai();
+        }
+    } else {
+        const std::string shown = name.empty() ? std::string("nothing yet - Find one")
+                                  : dref && action.index >= 0 ? fmt::format("{}[{}]", name, action.index) : name;
+        ImGui::BeginGroup();
+        ui::ui_text_ellipsis_cai(shown, nameW, name.empty() ? &ui::theme::kTextDim : nullptr);
+        ImGui::EndGroup();
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(std::max(0.0f, nameW - ImGui::GetItemRectSize().x), 0.0f));
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -405,21 +423,23 @@ void ButtonSetsPage::ui_name_line_cai(Action& action)
                                 : !writable ? "Read-only: this dataref cannot be set"
                                             : "X-Plane knows it");
     ImGui::SameLine();
-    if (ui::ui_button_cai(browse, ImVec2(buttonW, 0))) {
-        mBrowsing = !mBrowsing;
-        std::snprintf(mName, sizeof(mName), "%s", mBrowsing ? "" : name.c_str());   // Browse: the filter starts empty
+    if (ui::ui_button_cai(find))
+        OpenFinder_cai(action);
+    ui::ui_tip_cai(dref ? "Find the dataref by words: the cockpit's, X-Plane's, the plugins', your favourites."
+                        : "Find the command by words: the cockpit's, X-Plane's, your favourites.");
+    ImGui::SameLine();
+    if (ui::ui_square_icon_button_cai("##edit", mEditing ? ICON_FA_CHECK : ICON_FA_PEN, icon, true,
+                                      mEditing ? ui::theme::kButton : ui::theme::kButtonOff)) {
+        mEditing = !mEditing;
+        std::snprintf(mName, sizeof(mName), "%s", name.c_str());
     }
-    ui::ui_tip_cai(mBrowsing ? "Close the tree; the field shows the name again."
-                             : dref ? "Find the dataref in X-Plane's DataRefs.txt: type words to filter." : "Find the command in X-Plane's Commands.txt: type words to filter.");
+    ui::ui_tip_cai(mEditing ? "Done typing." : "Type the full name by hand (a name no list knows).");
 }
 
-// The command or dataref tree.
-void ButtonSetsPage::ui_browser_cai(Action& action)
+// Opens the finder for `action`.
+void ButtonSetsPage::OpenFinder_cai(const Action& action)
 {
     const bool dref = action.kind == ActionKind::Dataref;
-    const std::string& current = dref ? action.dataref : action.command;
-    ImGui::BeginChild("##nameTree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
-    const std::string filter(Utils::Trim_cai(mName));
     // The names this profile uses already.
     std::vector<std::string> used;
     if (const ButtonProfile* p = mCtx.buttons.Active_cai())
@@ -436,26 +456,42 @@ void ButtonSetsPage::ui_browser_cai(Action& action)
         events::SplitIndex_cai(name, plain, index);
         return dref ? mCtx.buttonRunner.DatarefInfo_cai(plain).known : mCtx.buttonRunner.KnowsCommand_cai(plain);
     };
+    const std::string& current = dref ? action.dataref : action.command;
     const std::string shown = dref && action.index >= 0 ? fmt::format("{}[{}]", current, action.index) : current;
-    ui::NameLookup::Pick pick;
-    if ((dref ? mDatarefs : mCommands).ui_draw_cai(filter, shown, used, lmbda_knows, pick)) {
-        UseName_cai(action, pick.name);
-        if (dref && pick.index >= 0)
-            action.index = pick.index;                     // the cockpit names an element: "...[1]"
-        // Found in the cockpit: how the cockpit uses it (values, step, min, max; a knob's other direction).
-        const auto& controls = mCtx.cockpit.Controls_cai();
-        mPartner.clear();
-        if (pick.control >= 0 && pick.control < static_cast<int>(controls.size())) {
-            const ControlFill fill = FillFromControl_cai(controls[static_cast<std::size_t>(pick.control)],
-                                                         static_cast<std::size_t>(pick.ref), action);
-            if (fill.filled) {
-                mPartner = fill.partner;
-                mBufferFor = -1;                           // the fields show the new values
-                mCtx.Say_cai(fmt::format("Slot {:02}: {} - filled in from the cockpit ({})", mSlot, pick.name, fill.what));
-            }
+    std::string setName;
+    if (const ButtonProfile* p = mCtx.buttons.Active_cai(); p && mSet < static_cast<int>(p->sets.size()))
+        setName = p->sets[static_cast<std::size_t>(mSet)].name;
+    mEditing = false;
+    (dref ? mDatarefs : mCommands)
+        .Open_cai(fmt::format("Find a {} for slot {:02} ({})", dref ? "dataref" : "command", mSlot, setName), shown, std::move(used), lmbda_knows);
+}
+
+// A name picked in the finder.
+void ButtonSetsPage::ApplyPick_cai(Action& action, const ui::NameFinder::Pick& pick)
+{
+    const bool dref = action.kind == ActionKind::Dataref;
+    UseName_cai(action, pick.name);
+    if (dref && pick.index >= 0)
+        action.index = pick.index;                         // the cockpit names an element: "...[1]"
+    // Found in the cockpit: how the cockpit uses it (values, step, min, max; a knob's other direction).
+    const auto& controls = mCtx.cockpit.Controls_cai();
+    mPartner.clear();
+    if (pick.control >= 0 && pick.control < static_cast<int>(controls.size())) {
+        const ControlFill fill = FillFromControl_cai(controls[static_cast<std::size_t>(pick.control)], static_cast<std::size_t>(pick.ref), action);
+        if (fill.filled) {
+            mPartner = fill.partner;
+            mPartnerFor = mSet * (kSlots + 1) + mSlot;    // the slot it was found for
+            mBufferFor = -1;                               // the fields show the new values
+            mCtx.Say_cai(fmt::format("Slot {:02}: {} - filled in from the cockpit ({})", mSlot, pick.name, fill.what));
         }
     }
-    ImGui::EndChild();
+}
+
+// Closes both finders.
+void ButtonSetsPage::CloseFinders_cai()
+{
+    mCommands.Close_cai();
+    mDatarefs.Close_cai();
 }
 
 // The command's press.
@@ -483,7 +519,7 @@ void ButtonSetsPage::ui_command_cai(Action& action)
                                                        : "Held as long as the button is held.";
     ui::ui_wrapped_text_cai(what, &ui::theme::kTextDim);
     // A two-way cockpit control: its other command, one click onto the next free slot.
-    if (!mPartner.empty() && mPartner != action.command) {
+    if (!mPartner.empty() && mPartner != action.command && mPartnerFor == mSet * (kSlots + 1) + mSlot) {
         const ButtonProfile* p = mCtx.buttons.Active_cai();
         ButtonSet& set = mCtx.buttons.Active_cai()->sets[static_cast<std::size_t>(mSet)];
         int target = 0;
@@ -679,7 +715,7 @@ void ButtonSetsPage::ui_save_bar_cai()
         else
             mCtx.Say_cai(error, true);
         mBufferFor = -1;
-        mBrowsing = false;
+        CloseFinders_cai();
         mCtx.buttonRunner.ResetCycles_cai();
     }
     ImGui::SameLine();
@@ -704,7 +740,7 @@ bool ButtonSetsPage::ui_choice_cai(const char* label, bool chosen)
 void ButtonSetsPage::UseName_cai(Action& action, const std::string& name)
 {
     (action.kind == ActionKind::Dataref ? action.dataref : action.command) = name;
-    mBrowsing = false;
+    CloseFinders_cai();
     std::snprintf(mName, sizeof(mName), "%s", name.c_str());
     Changed_cai();
     mCtx.Say_cai(fmt::format("Slot {:02}: {}", mSlot, name));

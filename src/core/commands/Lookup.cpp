@@ -138,14 +138,27 @@ int LookupIndex::Find_cai(const std::string& fullName) const
 }
 
 // The matching entries, ranked.
-LookupIndex::Result LookupIndex::Search_cai(const std::string& filter, std::size_t max) const
+LookupIndex::Result LookupIndex::Search_cai(const std::string& filter, std::size_t max, LookupSource source, bool writableOnly) const
 {
     Result result;
     const std::vector<std::string> words = CommandList::Words_cai(filter);
-    if (words.empty())
+    if (words.empty() && source == LookupSource::All)
         return result;
+    auto lmbda_wanted = [&](const LookupEntry& e) {
+        if (writableOnly && !e.writable)
+            return false;
+        switch (source) {
+            case LookupSource::Cockpit: return e.cockpit;
+            case LookupSource::XPlane:  return e.xplane;
+            case LookupSource::Plugins: return e.live;
+            case LookupSource::All:     return true;
+        }
+        return true;
+    };
     std::vector<std::pair<int, int>> scored;             // (score, entry)
     for (std::size_t i = 0; i < mEntries.size(); ++i) {
+        if (!lmbda_wanted(mEntries[i]))
+            continue;
         int score = 0;
         bool all = true;
         for (const std::string& w : words) {
@@ -185,6 +198,23 @@ LookupIndex::Result LookupIndex::Search_cai(const std::string& filter, std::size
     for (std::size_t i = 0; i < keep; ++i)
         result.hits.push_back(scored[i].second);
     return result;
+}
+
+// The hits grouped by folder.
+std::vector<LookupIndex::Group> LookupIndex::Group_cai(const std::vector<int>& hits) const
+{
+    std::vector<Group> groups;
+    std::unordered_map<std::string, std::size_t> byFolder;
+    for (int hit : hits) {
+        const std::string& name = mEntries[static_cast<std::size_t>(hit)].name;
+        const std::size_t slash = name.rfind('/');
+        const std::string folder = slash == std::string::npos ? std::string() : name.substr(0, slash);
+        auto [it, added] = byFolder.emplace(folder, groups.size());
+        if (added)
+            groups.push_back(Group{folder, {}});
+        groups[it->second].entries.push_back(hit);
+    }
+    return groups;
 }
 
 } // namespace sl::events

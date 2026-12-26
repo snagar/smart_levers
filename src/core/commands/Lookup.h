@@ -5,7 +5,7 @@
 // `index` 1). An entry found in the cockpit has its tooltip as label ("BATTERY 1"); X-Plane's lists give the
 // description and, for datarefs, the type and whether it can be written. A command knob's two commands are
 // labelled "+" and "-".
-// Search: every word must be in the label, the name or the description (any case, any order). Ranked: a word in
+// Results are grouped by folder for the finder (Group_cai). Search: every word must be in the label, the name or the description (any case, any order). Ranked: a word in
 // the label first, then in the name's last part, then in the name, then in the description; the aircraft's own
 // (cockpit) entries a little higher. Datarefs that only exist now (live: made by the aircraft's or another
 // plugin) are added too. Plain C++ (no X-Plane, no ImGui).
@@ -23,6 +23,8 @@
 namespace sl::events {
 
 enum class LookupKind { Command, Dataref };
+// Which names a search looks at: all, the cockpit's, X-Plane's lists, the plugins' (datarefs that exist now).
+enum class LookupSource { All, Cockpit, XPlane, Plugins };
 
 struct LookupEntry {
     std::string name;               // "sim/cockpit2/switches/fuel_pump_on"
@@ -57,8 +59,17 @@ public:
         std::vector<int> hits;      // best first, at most `max`
         std::size_t      total = 0; // all that match
     };
-    // The entries that match `filter`, ranked.
-    Result Search_cai(const std::string& filter, std::size_t max) const;
+    // The entries of `source` that match `filter`, ranked; `writableOnly`: no read-only datarefs. With no words:
+    // every entry of `source` (nothing for All).
+    Result Search_cai(const std::string& filter, std::size_t max, LookupSource source = LookupSource::All,
+                      bool writableOnly = false) const;
+    // `hits` grouped by folder (the name without its last part: "sim/GPS"), the groups in the order of their best
+    // hit, each keeping the hits' order.
+    struct Group {
+        std::string      folder;
+        std::vector<int> entries;
+    };
+    std::vector<Group> Group_cai(const std::vector<int>& hits) const;
 
 private:
     std::vector<LookupEntry> mEntries;

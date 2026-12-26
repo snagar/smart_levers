@@ -7,6 +7,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+#include "imgui.h"
 
 #include "core/commands/CommandList.h"
 
@@ -14,5 +17,7 @@ namespace sl::ui {
 
 // Draws `list` filtered by `filter`; `current` is highlighted. True when an entry was clicked (its name in `picked`).
 bool ui_name_tree_cai(const events::CommandList& list, const std::string& filter, const std::string& current, std::string& picked);
+// Draws `text` on one line, the parts that match `words` (lower case) in bold, at most `width` wide (cut with "...").
+void ui_highlight_text_cai(const std::string& text, const std::vector<std::string>& words, float width, const ImVec4* color = nullptr);
 
 } // namespace sl::ui

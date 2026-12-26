@@ -277,6 +277,21 @@ void PluginWindow::ui_status_cai()
         ui::ui_text_ellipsis_cai(mCtx.message, textW, mCtx.messageIsError ? &ui::theme::kErrorText : &ui::theme::kText);
         return;
     }
+    // The Button Shifter's pages: the button profile and the set in use.
+    if (mPage == Page::ButtonProfiles || mPage == Page::ButtonSets || mPage == Page::ButtonTest) {
+        const shifter::ButtonProfile* b = mCtx.buttons.Active_cai();
+        if (!b) {
+            ui::ui_text_ellipsis_cai("No button profile in use: the slot buttons do nothing", textW, &ui::theme::kChangedText);
+            return;
+        }
+        const int set = mCtx.buttonRunner.Set_cai();
+        const std::string setName = set >= 1 && set <= static_cast<int>(b->sets.size()) ? b->sets[static_cast<std::size_t>(set - 1)].name : std::string();
+        const bool changed = mCtx.buttons.Changed_cai();
+        ui::ui_text_ellipsis_cai(fmt::format("\"{}\" in use - set {}/{} {}{}", b->name, set, b->sets.size(), setName,
+                                             changed ? " - unsaved changes" : ""),
+                                 textW, changed ? &ui::theme::kChangedText : &ui::theme::kSavedText);
+        return;
+    }
     const profile::Profile* p = mCtx.profiles.Active_cai();
     std::string line;
     if (mCtx.updating && p) {
