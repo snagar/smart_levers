@@ -36,6 +36,15 @@ const ImVec4& KindColor_cai(ActionKind kind)
     return kind == ActionKind::Command ? ui::theme::kCatCommand : kind == ActionKind::Dataref ? ui::theme::kCatDataref : ui::theme::kCatNotUsed;
 }
 
+// The width of the widest field label ("Command"), so every field starts at the same x.
+float LabelWidth_cai()
+{
+    float w = 0.0f;
+    for (const char* label : {"Command", "Dataref", "Element", "Values", "Let go"})
+        w = std::max(w, ImGui::CalcTextSize(label).x);
+    return w;
+}
+
 // A label, then the field on the same line at `x`.
 void ui_label_cai(const char* label, float x)
 {
@@ -345,7 +354,7 @@ void ButtonSetsPage::ui_editor_cai(ButtonSet& set, Action& action)
     ui::ui_tip_cai("This slot does nothing in this set (Revert brings it back).");
 
     // What it does.
-    const float labelX = ImGui::CalcTextSize("Element").x + style.ItemSpacing.x * 2.0f;
+    const float labelX = LabelWidth_cai() + style.ItemSpacing.x * 2.0f;
     ui_label_cai("Does", labelX);
     const ActionKind before = action.kind;
     if (ui_choice_cai("Nothing", action.kind == ActionKind::None))
@@ -381,7 +390,7 @@ void ButtonSetsPage::ui_name_line_cai(Action& action)
     const bool dref = action.kind == ActionKind::Dataref;
     std::string& name = dref ? action.dataref : action.command;
     const ImGuiStyle& style = ImGui::GetStyle();
-    ui_label_cai(dref ? "Dataref" : "Command", ImGui::CalcTextSize("Element").x + style.ItemSpacing.x * 2.0f);
+    ui_label_cai(dref ? "Dataref" : "Command", LabelWidth_cai() + style.ItemSpacing.x * 2.0f);
     const char* find = ICON_FA_SEARCH " Find";
     const float icon = ImGui::GetFrameHeight();
     const float buttonsW = ImGui::CalcTextSize(find).x + style.FramePadding.x * 2.0f + icon + style.ItemSpacing.x * 3.0f + ImGui::GetFontSize();
@@ -396,6 +405,7 @@ void ButtonSetsPage::ui_name_line_cai(Action& action)
         const std::string shown = name.empty() ? std::string("nothing yet - Find one")
                                   : dref && action.index >= 0 ? fmt::format("{}[{}]", name, action.index) : name;
         ImGui::BeginGroup();
+        ImGui::AlignTextToFramePadding();
         ui::ui_text_ellipsis_cai(shown, nameW, name.empty() ? &ui::theme::kTextDim : nullptr);
         ImGui::EndGroup();
         ImGui::SameLine(0.0f, 0.0f);
@@ -497,7 +507,7 @@ void ButtonSetsPage::CloseFinders_cai()
 // The command's press.
 void ButtonSetsPage::ui_command_cai(Action& action)
 {
-    ui_label_cai("Press", ImGui::CalcTextSize("Element").x + ImGui::GetStyle().ItemSpacing.x * 2.0f);
+    ui_label_cai("Press", LabelWidth_cai() + ImGui::GetStyle().ItemSpacing.x * 2.0f);
     const Press before = action.press;
     if (ui_choice_cai("Tap", action.press == Press::Tap))
         action.press = Press::Tap;
@@ -554,7 +564,7 @@ void ButtonSetsPage::ui_command_cai(Action& action)
 void ButtonSetsPage::ui_dataref_cai(Action& action)
 {
     const ButtonRunner::DatarefInfo info = mCtx.buttonRunner.DatarefInfo_cai(action.dataref, action.index);
-    const float labelX = ImGui::CalcTextSize("Element").x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+    const float labelX = LabelWidth_cai() + ImGui::GetStyle().ItemSpacing.x * 2.0f;
     if (info.known)
         ui::ui_wrapped_text_cai(fmt::format("{}{} - now {:g}", info.type, info.writable ? "" : " - read-only: it cannot be set", info.value),
                                 info.writable ? &ui::theme::kTextDim : &ui::theme::kErrorText);

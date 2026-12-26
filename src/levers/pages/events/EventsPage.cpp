@@ -566,6 +566,7 @@ void EventsPage::ui_command_line_cai(profile::Profile& p, profile::Event& event)
         }
     } else {
         ImGui::BeginGroup();
+        ImGui::AlignTextToFramePadding();
         ui::ui_text_ellipsis_cai(placeholder ? std::string("no command yet - Find one") : event.command, nameW,
                                  placeholder ? &ui::theme::kTextDim : nullptr);
         ImGui::EndGroup();
