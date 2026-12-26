@@ -54,7 +54,7 @@ Includes are written from `src/`, e.g. `#include "levers/engine/ThrottleWriter.h
 | Folder | What it does |
 |---|---|
 | `model/` | `ButtonProfile` (up to 20 sets x 16 slots, each a command / dataref / nothing), `ButtonStore` (JSON), `ButtonProfileSet` (the profiles in memory, in use, default, per aircraft) - no X-Plane |
-| `engine/` | `ActionLogic` (cycle, step, repeat timing - no X-Plane); `ButtonRunner` (smart_levers/button/01..16, smart_levers/set/..., dataref smart_levers/set/current, runs the actions) |
+| `engine/` | `ActionLogic` (cycle, step, repeat timing - no X-Plane); `ControlFill` (a slot's action from a cockpit control's line - no X-Plane); `ButtonRunner` (smart_levers/button/01..16, smart_levers/set/..., dataref smart_levers/set/current, runs the actions) |
 | `pages/` | Step 1 `ButtonProfilesPage` (profiles, in use, for this aircraft, default), step 2 `ButtonSetsPage` (sets, slots, the slot editor), step 3 `ButtonTestPage` (Find my button) |
 
 ```

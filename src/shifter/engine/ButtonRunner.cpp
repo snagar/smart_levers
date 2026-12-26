@@ -94,11 +94,8 @@ int ButtonRunner::Set_cai() const
 // Ends whatever is held.
 void ButtonRunner::StopAll_cai()
 {
-    for (Held& held : mHeld) {
-        if (held.hold && held.ref)
-            XPLMCommandEnd(held.ref);
-        held = Held{};
-    }
+    for (std::size_t slot = 0; slot < mHeld.size(); ++slot)
+        Release_cai(slot);
 }
 
 // Every frame.
@@ -112,11 +109,30 @@ void ButtonRunner::Tick_cai(double now)
         mProfileSeen = profile;
     }
     mShift.Clamp_cai(SetCount_cai(mProfiles));
-    for (Held& held : mHeld)
+    for (std::size_t slot = 0; slot < mHeld.size(); ++slot) {
+        Held& held = mHeld[slot];
         if (held.repeat && held.ref && now >= held.next) {
             XPLMCommandOnce(held.ref);
             held.next = now + RepeatInterval_cai(now - held.since);
         }
+        if (held.drefHold && held.releaseAt > 0.0 && now >= held.releaseAt)
+            Release_cai(slot);                          // a Test of a dataref Hold
+    }
+}
+
+// Ends what a slot holds.
+void ButtonRunner::Release_cai(std::size_t slot)
+{
+    Held& held = mHeld[slot];
+    if (held.hold && held.ref)
+        XPLMCommandEnd(held.ref);
+    if (held.drefHold) {
+        const Held was = held;
+        held = Held{};
+        RunDataref_cai(was.setIndex, static_cast<int>(slot) + 1, was.action, true);
+        return;
+    }
+    held = Held{};
 }
 
 // A press or release of one of our commands.
@@ -136,10 +152,8 @@ void ButtonRunner::OnCommand_cai(const Command& command, XPLMCommandPhase phase)
                     Press_cai(set, command.number, p->sets[static_cast<std::size_t>(set)].slots[slot], false);
                 }
             } else if (phase == xplm_CommandEnd) {
-                Held& held = mHeld[slot];               // what this press started, whatever the set is now
-                if (held.hold && held.ref)
-                    XPLMCommandEnd(held.ref);
-                held = Held{};
+                if (mHeld[slot].releaseAt <= 0.0)
+                    Release_cai(slot);                  // what this press started, whatever the set is now
             }
             break;
         }
@@ -177,19 +191,35 @@ void ButtonRunner::Press_cai(int setIndex, int slot, const Action& action, bool 
         } else if (action.press == Press::Repeat) {
             XPLMCommandOnce(ref);
             const double now = XPLMGetElapsedTime();
-            held = Held{ref, true, false, now, now + RepeatInterval_cai(0.0)};
+            held = Held{};
+            held.ref = ref;
+            held.repeat = true;
+            held.since = now;
+            held.next = now + RepeatInterval_cai(0.0);
         } else {
             XPLMCommandBegin(ref);
-            held = Held{ref, false, true, XPLMGetElapsedTime(), 0.0};
+            held = Held{};
+            held.ref = ref;
+            held.hold = true;
+            held.since = XPLMGetElapsedTime();
         }
         LOG_DEBUG("buttons: slot {:02} > {} ({})", slot, action.command, test ? "test" : PressName_cai(action.press));
     } else if (action.kind == ActionKind::Dataref) {
+        Release_cai(static_cast<std::size_t>(slot - 1)); // a Hold still down (a Test)
         RunDataref_cai(setIndex, slot, action);
+        if (action.mode == DrefMode::Hold) {               // the release value when the button is let go
+            held = Held{};
+            held.drefHold = true;
+            held.action = action;
+            held.setIndex = setIndex;
+            held.since = XPLMGetElapsedTime();
+            held.releaseAt = test ? held.since + 0.3 : 0.0; // a Test is let go by itself
+        }
     }
 }
 
 // Writes a dataref action.
-void ButtonRunner::RunDataref_cai(int setIndex, int slot, const Action& action)
+void ButtonRunner::RunDataref_cai(int setIndex, int slot, const Action& action, bool release)
 {
     XPLMDataRef ref = FindDataref_cai(action.dataref);
     if (!ref) {
@@ -226,6 +256,9 @@ void ButtonRunner::RunDataref_cai(int setIndex, int slot, const Action& action)
         case DrefMode::Set:   value = action.values.empty() ? 0.0 : action.values.front(); break;
         case DrefMode::Cycle: value = CycleNext_cai(action.values, mCycle[setIndex * kSlots + slot], lmbda_read()); break;
         case DrefMode::Step:  value = StepValue_cai(lmbda_read(), action.step, action.min, action.max, action.wrap); break;
+        case DrefMode::Hold:
+            value = release ? (action.values.size() < 2 ? 0.0 : action.values[1]) : (action.values.empty() ? 1.0 : action.values[0]);
+            break;
     }
     // Write it: a plain dataref (double, float or int: whatever it offers), or an element of an array, or all of them.
     if (isArray) {
@@ -264,7 +297,10 @@ void ButtonRunner::Test_cai(int setIndex, int slot)
 // True while a slot's Repeat or Hold runs.
 bool ButtonRunner::IsHeld_cai(int slot) const
 {
-    return slot >= 1 && slot <= kSlots && mHeld[static_cast<std::size_t>(slot - 1)].ref != nullptr;
+    if (slot < 1 || slot > kSlots)
+        return false;
+    const Held& held = mHeld[static_cast<std::size_t>(slot - 1)];
+    return held.ref != nullptr || held.drefHold;
 }
 
 // What X-Plane says about a dataref.

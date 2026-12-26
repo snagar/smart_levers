@@ -32,7 +32,8 @@ void SplitIndex_cai(const std::string& fullName, std::string& name, int& index)
 }
 
 // Builds the list.
-void LookupIndex::Build_cai(LookupKind kind, const CommandList& list, const std::vector<aircraft::FoundControl>& controls)
+void LookupIndex::Build_cai(LookupKind kind, const CommandList& list, const std::vector<aircraft::FoundControl>& controls,
+                            const CommandList* live)
 {
     mEntries.clear();
     std::unordered_map<std::string, std::size_t> byName;     // FullName -> entry
@@ -46,6 +47,19 @@ void LookupIndex::Build_cai(LookupKind kind, const CommandList& list, const std:
         byName.emplace(e.name, mEntries.size());
         mEntries.push_back(std::move(e));
     }
+    if (live && kind == LookupKind::Dataref)
+        for (const CommandInfo& info : live->All_cai()) {
+            if (byName.contains(info.name))
+                continue;
+            LookupEntry e;
+            e.name = info.name;
+            e.description = info.description;
+            e.type = info.type;
+            e.writable = info.writable;
+            e.live = true;
+            byName.emplace(e.name, mEntries.size());
+            mEntries.push_back(std::move(e));
+        }
     const aircraft::Category want = kind == LookupKind::Command ? aircraft::Category::Command : aircraft::Category::Dataref;
     for (std::size_t c = 0; c < controls.size(); ++c) {
         const aircraft::FoundControl& control = controls[c];
@@ -77,6 +91,7 @@ void LookupIndex::Build_cai(LookupKind kind, const CommandList& list, const std:
             if (!e.cockpit) {
                 e.cockpit = true;
                 e.control = static_cast<int>(c);
+                e.ref = static_cast<int>(r);
             }
             if (e.label.empty())
                 e.label = label;

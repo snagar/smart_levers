@@ -15,7 +15,9 @@
 #include "core/ui/Theme.h"
 #include "core/ui/Widgets.h"
 #include "core/util/Utils.h"
+#include "core/aircraft/Cockpit.h"
 #include "shifter/engine/ButtonRunner.h"
+#include "shifter/engine/ControlFill.h"
 #include "shifter/model/ButtonProfileSet.h"
 
 namespace sl::shifter {
@@ -278,9 +280,11 @@ void ButtonSetsPage::ui_slots_cai(ButtonSet& set)
 void ButtonSetsPage::ui_editor_cai(ButtonSet& set, Action& action)
 {
     (void)set;
-    const int key = ((mSet * (kSlots + 1) + mSlot) * 3 + static_cast<int>(action.kind)) * 3 + static_cast<int>(action.mode);
+    const int key = ((mSet * (kSlots + 1) + mSlot) * 3 + static_cast<int>(action.kind)) * 4 + static_cast<int>(action.mode);
     if (mBufferFor != key) {                               // another slot, kind or mode: the fields follow it
-        const bool sameSlot = mBufferFor >= 0 && mBufferFor / 9 == key / 9;
+        const bool sameSlot = mBufferFor >= 0 && mBufferFor / 12 == key / 12;
+        if (!sameSlot)
+            mPartner.clear();                              // "the other direction" belongs to the slot it was found for
         std::snprintf(mName, sizeof(mName), "%s", (action.kind == ActionKind::Dataref ? action.dataref : action.command).c_str());
         std::snprintf(mValues, sizeof(mValues), "%s", FormatValues_cai(action.values).c_str());
         mValuesBad = false;
@@ -438,6 +442,18 @@ void ButtonSetsPage::ui_browser_cai(Action& action)
         UseName_cai(action, pick.name);
         if (dref && pick.index >= 0)
             action.index = pick.index;                     // the cockpit names an element: "...[1]"
+        // Found in the cockpit: how the cockpit uses it (values, step, min, max; a knob's other direction).
+        const auto& controls = mCtx.cockpit.Controls_cai();
+        mPartner.clear();
+        if (pick.control >= 0 && pick.control < static_cast<int>(controls.size())) {
+            const ControlFill fill = FillFromControl_cai(controls[static_cast<std::size_t>(pick.control)],
+                                                         static_cast<std::size_t>(pick.ref), action);
+            if (fill.filled) {
+                mPartner = fill.partner;
+                mBufferFor = -1;                           // the fields show the new values
+                mCtx.Say_cai(fmt::format("Slot {:02}: {} - filled in from the cockpit ({})", mSlot, pick.name, fill.what));
+            }
+        }
     }
     ImGui::EndChild();
 }
@@ -466,6 +482,36 @@ void ButtonSetsPage::ui_command_cai(Action& action)
                        : action.press == Press::Repeat ? "Runs while held, faster and faster."
                                                        : "Held as long as the button is held.";
     ui::ui_wrapped_text_cai(what, &ui::theme::kTextDim);
+    // A two-way cockpit control: its other command, one click onto the next free slot.
+    if (!mPartner.empty() && mPartner != action.command) {
+        const ButtonProfile* p = mCtx.buttons.Active_cai();
+        ButtonSet& set = mCtx.buttons.Active_cai()->sets[static_cast<std::size_t>(mSet)];
+        int target = 0;
+        for (int k = 1; k < kSlots && target == 0 && p; ++k) {
+            const int s = (mSlot - 1 + k) % kSlots + 1;
+            if (set.slots[static_cast<std::size_t>(s - 1)].kind == ActionKind::None)
+                target = s;
+        }
+        ImGui::Separator();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Other direction:");
+        ImGui::SameLine();
+        const std::string put = target > 0 ? fmt::format("Put on slot {:02}", target) : std::string("No free slot");
+        const float putW = ImGui::CalcTextSize(put.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        ui::ui_text_ellipsis_cai(mPartner, std::max(20.0f, ImGui::GetContentRegionAvail().x - putW - ImGui::GetStyle().ItemSpacing.x),
+                                 &ui::theme::kTextDim);
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - putW);
+        if (ui::ui_button_cai(put.c_str(), ImVec2(putW, 0), target > 0)) {
+            Action other = action;
+            other.command = mPartner;
+            set.slots[static_cast<std::size_t>(target - 1)] = other;
+            Changed_cai();
+            mCtx.Say_cai(fmt::format("Slot {:02}: {} (the other direction of slot {:02})", target, mPartner, mSlot));
+            mPartner.clear();
+        }
+        ui::ui_tip_cai("The cockpit control turns both ways: put its other command on the next free slot of this set, "
+                       "with the same press.");
+    }
 }
 
 // The dataref's index and mode.
@@ -504,13 +550,20 @@ void ButtonSetsPage::ui_dataref_cai(Action& action)
     if (ui_choice_cai("Step", action.mode == DrefMode::Step))
         action.mode = DrefMode::Step;
     ImGui::SameLine();
+    if (ui_choice_cai("Hold", action.mode == DrefMode::Hold))
+        action.mode = DrefMode::Hold;
+    ImGui::SameLine();
     ui::ui_help_marker_cai("Set: each press writes the same value.\n"
-                           "Cycle: each press writes the next value of the list, starting with the first, then round.\n"
+                           "Cycle: each press writes the value after the one it has now (so two values toggle), or "
+                           "the first.\n"
                            "Step: each press adds the step (a negative step goes down), kept between min and max, or "
-                           "wrapped round to the other end.");
+                           "wrapped round to the other end.\n"
+                           "Hold: one value while the button is held, another when it is let go (a push button).");
     if (action.mode != before) {
         if (action.mode == DrefMode::Step && before != DrefMode::Step && info.known && action.max == 1.0 && action.min == 0.0)
             action.max = std::max(1.0, info.value);        // a first guess at the range
+        if (action.mode == DrefMode::Hold && action.values.size() != 2)
+            action.values = {1.0, 0.0};                    // held 1, let go 0
         Changed_cai();
         return;                                            // the values field follows next frame
     }
@@ -560,7 +613,8 @@ void ButtonSetsPage::ui_dataref_cai(Action& action)
                 Changed_cai();
             }
             ui::ui_tip_cai("Add the dataref's value now to the end of the list (set it in the cockpit, then press).");
-            ui::ui_wrapped_text_cai("Each press writes the next value; the first press writes the first.", &ui::theme::kTextDim);
+            ui::ui_wrapped_text_cai("Each press writes the value after the one it has now (two values: a toggle); when its "
+                                    "value is not in the list, the first.", &ui::theme::kTextDim);
             break;
         }
         case DrefMode::Step: {
@@ -588,6 +642,26 @@ void ButtonSetsPage::ui_dataref_cai(Action& action)
             ImGui::TextDisabled("%s", action.wrap ? "past the end: to the other end" : "stops at min and max");
             if (changed)
                 Changed_cai();
+            break;
+        }
+        case DrefMode::Hold: {
+            if (action.values.size() != 2)
+                action.values = {action.values.empty() ? 1.0 : action.values[0], 0.0};
+            const float fieldW = ui::Px_cai(80.0f);
+            bool changed = false;
+            ui_label_cai("Held", labelX);
+            ImGui::SetNextItemWidth(fieldW);
+            changed |= ImGui::InputDouble("##held", &action.values[0], 0.0, 0.0, "%g");
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Let go");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(fieldW);
+            changed |= ImGui::InputDouble("##released", &action.values[1], 0.0, 0.0, "%g");
+            if (changed)
+                Changed_cai();
+            ui::ui_wrapped_text_cai("The first value while the button is held, the second when it is let go. Test holds it "
+                                    "for a moment.", &ui::theme::kTextDim);
             break;
         }
     }

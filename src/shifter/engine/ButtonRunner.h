@@ -51,7 +51,7 @@ public:
     double LastSlotAt_cai() const { return mLastSlotAt; }
     // Runs slot `slot`'s action of set `setIndex` (0-based) once, as a tap (the Test button).
     void Test_cai(int setIndex, int slot);
-    // True while slot `slot`'s button is held with a Repeat or Hold command running.
+    // True while slot `slot`'s button is held with a Repeat or Hold running.
     bool IsHeld_cai(int slot) const;
     // What X-Plane says about dataref `name` now.
     struct DatarefInfo {
@@ -81,7 +81,10 @@ private:
     // Runs `action` for slot `slot` (a press); `test`: once, as a tap.
     void Press_cai(int setIndex, int slot, const Action& action, bool test);
     // Writes a dataref action.
-    void RunDataref_cai(int setIndex, int slot, const Action& action);
+    // `release`: a Hold's release (its second value).
+    void RunDataref_cai(int setIndex, int slot, const Action& action, bool release = false);
+    // Ends what slot `slot` (0-based) holds: a command's end, a dataref's release value.
+    void Release_cai(std::size_t slot);
     XPLMCommandRef FindCommand_cai(const std::string& name);
     XPLMDataRef FindDataref_cai(const std::string& name);
 
@@ -100,6 +103,10 @@ private:
         bool           hold = false;    // Hold: XPLMCommandEnd on release
         double         since = 0.0;
         double         next = 0.0;
+        bool           drefHold = false;// a dataref Hold: `action`'s release value on release
+        Action         action;          // the dataref Hold's action (the set may change while held)
+        int            setIndex = 0;
+        double         releaseAt = 0.0; // Test of a dataref Hold: released by itself at this time
     };
     std::array<Held, kSlots>                        mHeld{};
     int                                             mLastSlot = 0;

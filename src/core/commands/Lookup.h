@@ -7,7 +7,8 @@
 // labelled "+" and "-".
 // Search: every word must be in the label, the name or the description (any case, any order). Ranked: a word in
 // the label first, then in the name's last part, then in the name, then in the description; the aircraft's own
-// (cockpit) entries a little higher. Plain C++ (no X-Plane, no ImGui).
+// (cockpit) entries a little higher. Datarefs that only exist now (live: made by the aircraft's or another
+// plugin) are added too. Plain C++ (no X-Plane, no ImGui).
 
 #pragma once
 
@@ -33,6 +34,8 @@ struct LookupEntry {
     bool        cockpit = false;    // found in the loaded aircraft's cockpit
     bool        xplane = false;     // in X-Plane's list
     int         control = -1;       // the cockpit control it came from (index in the scan's controls)
+    int         ref = 0;            // which of the control's names (0 or 1: a knob's + / -)
+    bool        live = false;       // only in X-Plane's dataref list of now (an aircraft's or a plugin's)
 
     // "name" or "name[1]".
     std::string FullName_cai() const;
@@ -40,8 +43,10 @@ struct LookupEntry {
 
 class LookupIndex {
 public:
-    // Builds the list of `kind` from X-Plane's `list` and the cockpit's `controls`.
-    void Build_cai(LookupKind kind, const CommandList& list, const std::vector<aircraft::FoundControl>& controls);
+    // Builds the list of `kind` from X-Plane's `list`, the cockpit's `controls` and (datarefs) the ones that exist
+    // now (`live`, may be null): a live one not in `list` is added (its description says which plugin made it).
+    void Build_cai(LookupKind kind, const CommandList& list, const std::vector<aircraft::FoundControl>& controls,
+                   const CommandList* live = nullptr);
     const std::vector<LookupEntry>& All_cai() const { return mEntries; }
     // The entries found in the cockpit, by label then name.
     std::vector<int> Cockpit_cai() const;

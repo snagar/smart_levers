@@ -142,6 +142,8 @@ set(SL_CORE_SOURCES
     src/core/commands/CommandList.cpp
     src/core/commands/CommandList.h
     src/core/commands/Lookup.cpp
+    src/shifter/engine/ControlFill.cpp
+    src/shifter/engine/ControlFill.h
     src/core/commands/Lookup.h
     src/core/aircraft/StopThread.h
     src/core/aircraft/ManipTypes.cpp
@@ -213,10 +215,10 @@ add_library(xpsdk INTERFACE)
 target_include_directories(xpsdk SYSTEM INTERFACE
     "${XPSDK_DIR}/CHeaders/XPLM"
     "${XPSDK_DIR}/CHeaders/Widgets")
-# X-Plane 11.50+ API levels, as in Shared Cockpit. Do NOT add XPLM440: ImgWindow's Panel Graphics
-# bridge relies on it being undefined. XPLM400 (dataref listing) comes with the Dataref finder.
+# API levels: up to XPLM400 (X-Plane 12: the list of every dataref that exists, for the lookup list).
+# Do NOT add XPLM440: ImgWindow's Panel Graphics bridge relies on it being undefined.
 target_compile_definitions(xpsdk INTERFACE
-    XPLM200=1 XPLM210=1 XPLM300=1 XPLM301=1 XPLM303=1
+    XPLM200=1 XPLM210=1 XPLM300=1 XPLM301=1 XPLM303=1 XPLM400=1
     APL=$<BOOL:${APPLE}> IBM=$<BOOL:${WIN32}> LIN=$<STREQUAL:${SL_PLATFORM_DIR},lin_x64>)
 if(WIN32)
     set(_sl_xplm_lib "${XPSDK_DIR}/Libraries/Win/XPLM_64.lib")

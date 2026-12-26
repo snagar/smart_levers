@@ -62,6 +62,7 @@ private:
     int          mBufferFor = -1;        // which slot and kind the two fields belong to
     const void*  mProfileSeen = nullptr; // another profile in use: back to its first set, the slot list
     int          mProfileIndex = -1;
+    std::string  mPartner;               // a two-way cockpit control's other command (offered for another slot)
     bool         mConfirmDelete = false;
     double       mConfirmUntil = 0.0;
     ui::NameLookup mCommands;            // Browse: the lookup lists

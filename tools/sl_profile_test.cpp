@@ -25,6 +25,7 @@
 #include "levers/engine/LeverMath.h"
 #include "core/shift/Shift.h"
 #include "shifter/engine/ActionLogic.h"
+#include "shifter/engine/ControlFill.h"
 #include "shifter/model/ButtonStore.h"
 #include "core/log/Log.h"
 #include "levers/model/ProfileStore.h"
@@ -545,6 +546,78 @@ void TestCockpit_cai(const std::filesystem::path& folder)
     again.SetFolders_cai(SL_DATA_DIR, folder / "cache");
     again.AircraftLoaded_cai(folder / "Test.acf", "Test");
     Check_cai(!again.Scanning_cai() && again.Controls_cai().size() == 2, "cockpit: the next load comes from the cache");
+
+    // Datarefs that exist now (a plugin's) join the list.
+    CommandList live;
+    live.Add_cai(CommandInfo{"toliss/apu/master", "made by Toliss", "int", true});
+    live.Add_cai(CommandInfo{"sim/cockpit2/switches/landing_lights_on", "", "int", true});
+    LookupIndex withLive;
+    withLive.Build_cai(LookupKind::Dataref, drefs, {}, &live);
+    const int apu = withLive.Find_cai("toliss/apu/master");
+    Check_cai(withLive.All_cai().size() == 4 && apu >= 0 && withLive.All_cai()[static_cast<std::size_t>(apu)].live
+                  && withLive.Search_cai("toliss", 5).total == 1,
+              "lookup: a plugin's dataref added once (not twice when also in DataRefs.txt)");
+}
+
+// A slot filled in from a cockpit control.
+void TestControlFill_cai()
+{
+    using namespace sl::shifter;
+    using sl::aircraft::Category;
+    using sl::aircraft::FoundControl;
+    auto lmbda_control = [](const char* type, Category category, std::vector<std::string> params, std::vector<std::string> refs) {
+        FoundControl c;
+        c.type = type;
+        c.category = category;
+        c.params = std::move(params);
+        c.refs = std::move(refs);
+        return c;
+    };
+    Action a;
+    ControlFill f = FillFromControl_cai(lmbda_control("command_knob", Category::Command, {"hand", "x/up", "x/down"}, {"x/up", "x/down"}), 1, a);
+    Check_cai(f.filled && a.kind == ActionKind::Command && a.press == Press::Repeat && f.partner == "x/up", "fill: a command knob repeats, its other way offered");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("command", Category::Command, {"hand", "x/beacon"}, {"x/beacon"}), 0, a);
+    Check_cai(f.filled && a.press == Press::Tap && f.partner.empty(), "fill: a command button taps");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("toggle", Category::Dataref, {"hand", "1", "0", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.mode == DrefMode::Cycle && a.values == std::vector<double>{1.0, 0.0}, "fill: a toggle cycles on, off");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("radio", Category::Dataref, {"hand", "2", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.mode == DrefMode::Set && a.values == std::vector<double>{2.0}, "fill: a radio sets its value");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("push", Category::Dataref, {"hand", "1", "0", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.mode == DrefMode::Hold && a.values == std::vector<double>{1.0, 0.0}, "fill: a push button holds");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("wrap", Category::Dataref, {"hand", "5", "5", "360", "0", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.mode == DrefMode::Step && a.step == 5.0 && a.min == 0.0 && a.max == 360.0 && a.wrap, "fill: a wrap knob steps and wraps");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("axis_knob", Category::Dataref, {"hand", "0", "1", "0.1", "0.1", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.mode == DrefMode::Step && std::abs(a.step - 0.1) < 1e-6 && a.max == 1.0 && !a.wrap, "fill: an axis knob steps its click");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("drag_xy", Category::Dataref, {"hand", "1", "1", "0", "1", "-50", "50", "dx", "dy"}, {"dx", "dy"}), 1, a);
+    Check_cai(f.filled && a.min == -50.0 && a.max == 50.0 && a.step == 10.0, "fill: drag_xy's second dataref takes its own range");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("drag_axis", Category::Dataref, {"hand", "0", "1", "0", "0", "3", "d"}, {"d"}), 0, a);
+    Check_cai(f.filled && a.step == 1.0 && a.max == 3.0, "fill: a small whole range steps by 1");
+    a = Action{};
+    f = FillFromControl_cai(lmbda_control("my_custom", Category::Dataref, {"hand", "d"}, {"d"}), 0, a);
+    Check_cai(!f.filled, "fill: a custom type gives the name only");
+
+    // Hold is kept in the profile file and shown.
+    ButtonProfile p;
+    p.name = "hold";
+    p.EnsureOneSet_cai();
+    Action& h = p.sets[0].slots[2];
+    h.kind = ActionKind::Dataref;
+    h.dataref = "sim/x";
+    h.mode = DrefMode::Hold;
+    h.values = {1.0, 0.0};
+    ButtonProfile back;
+    std::string error;
+    Check_cai(ButtonStore::FromJson_cai(ButtonStore::ToJson_cai(p), back, error) && back.sets[0].slots[2].mode == DrefMode::Hold
+                  && back.sets[0].slots[2].values.size() == 2 && ActionSummary_cai(h) == "sim/x hold 1, release 0",
+              "buttons: a dataref Hold saved, read back and shown");
 }
 
 int main(int argc, char** argv)
@@ -565,6 +638,7 @@ int main(int argc, char** argv)
     TestLayers_cai();
     TestButtons_cai();
     TestCockpit_cai(out / "aircraft");
+    TestControlFill_cai();
 
     sl::log::Shutdown_cai();
     std::filesystem::remove_all(out, ec);

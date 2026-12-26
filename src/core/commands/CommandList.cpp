@@ -90,6 +90,13 @@ void CommandList::Parse_cai(const std::string& text, Datarefs datarefs)
     }
 }
 
+// Adds one entry.
+void CommandList::Add_cai(CommandInfo info)
+{
+    mLower.push_back(Lower_cai(info.name + " " + info.description));
+    mAll.push_back(std::move(info));
+}
+
 // The entry named `name`.
 const CommandInfo* CommandList::Find_cai(const std::string& name) const
 {

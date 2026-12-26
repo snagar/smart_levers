@@ -46,13 +46,23 @@ std::vector<std::string>& NameLookup::Recent_cai()
 // Builds the index again when needed.
 void NameLookup::Refresh_cai()
 {
-    if (mBuilt && mCockpitRevision == mCockpit.Revision_cai())
-        return;
     const bool commands = mKind == events::LookupKind::Command;
+    // The datarefs that exist now: looked at every 2 seconds (plugins can make more at any time).
+    const events::CommandList* live = nullptr;
+    std::size_t liveRevision = mLiveRevision;
+    if (!commands && (!mBuilt || ImGui::GetTime() >= mLiveCheckAt)) {
+        live = &events::XPlaneLiveDatarefs_cai(liveRevision);
+        mLiveCheckAt = ImGui::GetTime() + 2.0;
+    }
+    if (mBuilt && mCockpitRevision == mCockpit.Revision_cai() && liveRevision == mLiveRevision)
+        return;
+    if (!commands && !live)
+        live = &events::XPlaneLiveDatarefs_cai(liveRevision);
     const events::CommandList& list = commands ? events::XPlaneCommands_cai(mListLoaded) : events::XPlaneDatarefs_cai(mListLoaded);
-    mIndex.Build_cai(mKind, list, mCockpit.Controls_cai());
+    mIndex.Build_cai(mKind, list, mCockpit.Controls_cai(), live);
     mBuilt = true;
     mCockpitRevision = mCockpit.Revision_cai();
+    mLiveRevision = liveRevision;
     mSearched = "\x01";                                     // search again
     LOG_DEBUG("lookup: {} {} ({} from the cockpit)", mIndex.All_cai().size(), commands ? "commands" : "datarefs",
               mIndex.Cockpit_cai().size());
@@ -102,7 +112,7 @@ bool NameLookup::ui_row_cai(const std::string& fullName, int entry, const std::s
         std::string name;
         int index = -1;
         events::SplitIndex_cai(fullName, name, index);
-        pick = Pick{name, index};
+        pick = Pick{name, index, e ? e->control : -1, e ? e->ref : 0};
         Remember_cai(fullName);
         picked = true;
     }
@@ -115,7 +125,10 @@ bool NameLookup::ui_row_cai(const std::string& fullName, int entry, const std::s
         if (e && !e->type.empty())
             tip += fmt::format("\n{}{}", e->type, e->writable ? "" : " - read-only: cannot be set");
         if (e)
-            tip += e->cockpit && e->xplane ? "\nIn this cockpit and in X-Plane's list" : e->cockpit ? "\nThis aircraft's own (its cockpit)" : "";
+            tip += e->cockpit && e->xplane ? "\nIn this cockpit and in X-Plane's list"
+                 : e->cockpit             ? "\nThis aircraft's own (its cockpit)"
+                 : e->live                ? "\nNot in DataRefs.txt: made by a plugin (the aircraft's or another)"
+                                          : "";
         else
             tip += "\nNot in X-Plane's list or this cockpit";
         ImGui::SetTooltip("%s", tip.c_str());
@@ -125,7 +138,8 @@ bool NameLookup::ui_row_cai(const std::string& fullName, int entry, const std::s
     std::string right;
     if (e && !e->type.empty())
         right = e->type;
-    const float chipW = e && e->cockpit ? ChipWidth_cai("cockpit") + 4.0f : 0.0f;
+    const char* chip = e && e->cockpit ? "cockpit" : e && e->live ? "plugin" : nullptr;
+    const float chipW = chip ? ChipWidth_cai(chip) + 4.0f : 0.0f;
     const float rightW = (right.empty() ? 0.0f : ImGui::CalcTextSize(right.c_str()).x + 6.0f) + chipW;
     const float textW = std::max(30.0f, ImGui::GetContentRegionAvail().x - rightW);
     const bool dim = e && !e->writable;
@@ -150,8 +164,8 @@ bool NameLookup::ui_row_cai(const std::string& fullName, int entry, const std::s
             ImGui::TextDisabled("%s", right.c_str());
             ImGui::SameLine();
         }
-        if (e && e->cockpit)
-            ui_chip_cai("cockpit", theme::kAqua);
+        if (chip)
+            ui_chip_cai(chip, e->cockpit ? theme::kAqua : theme::kCatNotUsed);
     }
     ImGui::SetCursorPos(ImVec2(start.x, start.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
@@ -191,6 +205,7 @@ bool NameLookup::ui_draw_cai(const std::string& filter, const std::string& curre
     if (filter.find('/') != std::string::npos && filter.find(' ') == std::string::npos && filter != current && knows && knows(filter)) {
         if (ImGui::Selectable(fmt::format(ICON_FA_CHECK " use {} (typed)", filter).c_str())) {
             events::SplitIndex_cai(filter, pick.name, pick.index);
+            pick.control = -1;
             Remember_cai(filter);
             return true;
         }
@@ -226,7 +241,7 @@ bool NameLookup::ui_draw_cai(const std::string& filter, const std::string& curre
                 const events::CommandList& list = commands ? events::XPlaneCommands_cai(loaded) : events::XPlaneDatarefs_cai(loaded);
                 std::string name;
                 if (ui_name_tree_cai(list, "", current, name)) {
-                    pick = Pick{name, -1};
+                    pick = Pick{name, -1, -1, 0};
                     Remember_cai(name);
                     picked = true;
                 }

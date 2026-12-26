@@ -21,7 +21,7 @@ enum class ActionKind { None, Command, Dataref };
 // A command: Tap (once), Repeat (once, then again while held, faster and faster), Hold (begin / end).
 enum class Press { Tap, Repeat, Hold };
 // A dataref, on each press: Set (values[0]), Cycle (the next of values), Step (+ step, kept in min..max or wrapped).
-enum class DrefMode { Set, Cycle, Step };
+enum class DrefMode { Set, Cycle, Step, Hold };   // Hold: values[0] while the button is held, values[1] on release
 
 struct Action {
     ActionKind          kind = ActionKind::None;
@@ -58,7 +58,7 @@ std::string ActionSummary_cai(const Action& action);
 // "0, 1, 2.5" / the values typed as "0, 1, 2.5" (commas, semicolons or spaces); false when one is not a number.
 std::string FormatValues_cai(const std::vector<double>& values);
 bool ParseValues_cai(const std::string& text, std::vector<double>& values);
-// "tap", "repeat", "hold" / "set", "cycle", "step" (also what the JSON files hold).
+// "tap", "repeat", "hold" / "set", "cycle", "step", "hold" (also what the JSON files hold).
 const char* PressName_cai(Press press);
 const char* DrefModeName_cai(DrefMode mode);
 

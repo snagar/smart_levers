@@ -229,3 +229,17 @@ the latest; xp_button_shifter is the same code squashed as "Base Build v0.3".
 - Cycle goes on from the dataref's value now when it is in the list (a two-value list is a true toggle), else
   the first value.
 
+## 0.2.6: cockpit fill-in, dataref Hold, the live dataref list
+
+- shifter/engine/ControlFill (sl_core): a name picked from the cockpit also takes the control's line: command ->
+  tap; command_knob -> repeat; two-way command controls offer the other command ("Put on slot NN", the next free
+  slot of the set, same press); toggle -> cycle on, off; radio -> set; push -> Hold down / up; delta, wrap ->
+  step, min, max (wrap); axis_knob / axis_switch_* -> step = click; drag_axis(_pix), drag_xy, drag_rotate ->
+  step a tenth of the range (1 for a whole range up to 10). Other types: the name only.
+- DrefMode::Hold ("hold" in the JSON): values[0] on press, values[1] on release (held with a copy of the action,
+  so a set change while held still releases right). Test holds it for 0.3 s. StopAll releases it.
+- XPLM400 is defined (X-Plane 12): XPlaneLiveDatarefs_cai reads XPLMCountDataRefs / XPLMGetDataRefsByIndex /
+  XPLMGetDataRefInfo, only the new ones each time; the lookup looks every 2 s. A dataref not in DataRefs.txt is
+  added with "made by <plugin>" and a "plugin" chip (arrays as "float[]": their size is not asked, so no plugin
+  accessor is called while listing).
+

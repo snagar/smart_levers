@@ -2,7 +2,7 @@
 //
 // Inside the caller's panel (no popup: VR safe). With the field empty: Favourites, Recent, In this profile, This
 // cockpit (the loaded aircraft's own, with its labels) and X-Plane's tree. With words typed: one ranked list of
-// X-Plane's and the cockpit's names (LookupIndex), at most 200 rows, with how many match. Each row has a star to
+// X-Plane's, the cockpit's and (datarefs) every plugin's names (LookupIndex), at most 200 rows, with how many match. Each row has a star to
 // keep it as a favourite (a lit square, not colour alone). A pick is remembered as recent. Favourites and recent
 // are kept in smart_levers.ini ([lookup]).
 
@@ -32,6 +32,8 @@ public:
     struct Pick {
         std::string name;           // the command / dataref
         int         index = -1;     // an array element named in the cockpit
+        int         control = -1;   // the cockpit control it was found in (index in Cockpit::Controls_cai), -1 = none
+        int         ref = 0;        // which of the control's names (a knob's + = 0, - = 1)
     };
     // Draws the list for `filter` (the field's text); `current` is highlighted ("name" or "name[1]"); `inProfile`:
     // the names the profile uses; `knows`: does X-Plane know a typed full name now. True when a name was picked.
@@ -59,6 +61,8 @@ private:
     bool                     mBuilt = false;
     bool                     mListLoaded = false;
     std::size_t              mCockpitRevision = 0;
+    std::size_t              mLiveRevision = 0;
+    double                   mLiveCheckAt = 0.0;
     std::string              mSearched;            // the filter mResult is for
     events::LookupIndex::Result mResult;
 };

@@ -36,6 +36,8 @@ public:
     bool Load_cai(const std::filesystem::path& file, Datarefs datarefs = Datarefs::No);
     // Reads the lines of `text` (the file's content).
     void Parse_cai(const std::string& text, Datarefs datarefs = Datarefs::No);
+    // Adds one entry (the datarefs that exist now).
+    void Add_cai(CommandInfo info);
     // The entry named `name` (nullptr: not in the list).
     const CommandInfo* Find_cai(const std::string& name) const;
     const std::vector<CommandInfo>& All_cai() const { return mAll; }

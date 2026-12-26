@@ -34,7 +34,7 @@ const char* PressName_cai(Press press)
 // The dataref mode's name.
 const char* DrefModeName_cai(DrefMode mode)
 {
-    return mode == DrefMode::Set ? "set" : mode == DrefMode::Step ? "step" : "cycle";
+    return mode == DrefMode::Set ? "set" : mode == DrefMode::Step ? "step" : mode == DrefMode::Hold ? "hold" : "cycle";
 }
 
 // One line for a slot.
@@ -49,6 +49,9 @@ std::string ActionSummary_cai(const Action& action)
     switch (action.mode) {
         case DrefMode::Set:   return fmt::format("{}{} = {}", name, index, FormatValues_cai(action.values));
         case DrefMode::Cycle: return fmt::format("{}{} cycle {}", name, index, FormatValues_cai(action.values));
+        case DrefMode::Hold:
+            return fmt::format("{}{} hold {:g}, release {:g}", name, index, action.values.empty() ? 1.0 : action.values[0],
+                               action.values.size() < 2 ? 0.0 : action.values[1]);
         case DrefMode::Step:
             return fmt::format("{}{} {}{:g} in {:g}..{:g}{}", name, index, action.step >= 0.0 ? "+" : "", action.step, action.min,
                                action.max, action.wrap ? " wrap" : "");

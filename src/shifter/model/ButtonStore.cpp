@@ -160,7 +160,7 @@ bool ButtonStore::FromJson_cai(const std::string& text, ButtonProfile& p, std::s
                         a.dataref = Get_cai<std::string>(aj, "dataref", "");
                         a.index = std::max(-1, Get_cai<int>(aj, "index", -1));
                         const std::string mode = Get_cai<std::string>(aj, "mode", "cycle");
-                        a.mode = mode == "set" ? DrefMode::Set : mode == "step" ? DrefMode::Step : DrefMode::Cycle;
+                        a.mode = mode == "set" ? DrefMode::Set : mode == "step" ? DrefMode::Step : mode == "hold" ? DrefMode::Hold : DrefMode::Cycle;
                         a.values = Get_cai<std::vector<double>>(aj, "values", {});
                         a.step = Get_cai<double>(aj, "step", 1.0);
                         a.min = Get_cai<double>(aj, "min", 0.0);
